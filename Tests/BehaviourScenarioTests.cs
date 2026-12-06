@@ -67,6 +67,22 @@ public sealed class BehaviourScenarioTests
 
         Assert.DoesNotContain(findings, f => f.ModName == "RecipeBrowser");
         Assert.DoesNotContain(findings, f => f.Id == "unused-ActiveMod");
+
+        // Library mod with RequiredBy surfaces its parent mod clearly in the recommendation headline & action.
+        var heavyLib = MakeMod("SilkyUIFramework", "Utility", avgMs: 10.5, interactions: 0, roster: 0) with
+        {
+            DrawMs = 10.2,
+            UpdateMs = 0.3,
+            SharePct = 55.0,
+            RequiredBy = new List<string> { "ImproveGame" }
+        };
+        var parentMod = MakeMod("ImproveGame", "Content", avgMs: 0.8, interactions: 100, roster: 69) with { DisplayName = "Quality of Terraria" };
+        var libDoc = MakeSession("lib", durationSec: 300, avgFrameMs: 32.0, medianFps: 31.0, mods: new[] { heavyLib, parentMod });
+        List<InsightDto> libFindings = InsightsEngine.Evaluate(libDoc, Array.Empty<SessionDocument>(), consecutiveSlowTicks: 0);
+        InsightDto? libCard = libFindings.FirstOrDefault(f => f.Id == "draw-bound-SilkyUIFramework");
+        Assert.NotNull(libCard);
+        Assert.Contains("used by Quality of Terraria", libCard!.Headline);
+        Assert.Contains("ImproveGame", libCard.Action);
     }
 
     [Fact]

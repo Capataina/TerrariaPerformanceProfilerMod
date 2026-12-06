@@ -68,6 +68,8 @@ public sealed record ModSessionDto
     public string StatusTag { get; init; } = "Active";
     public ModUsageDto Usage { get; init; } = new();
     public List<HookCostDto> TopHooks { get; init; } = new();
+    public List<string> DependsOn { get; init; } = new();
+    public List<string> RequiredBy { get; init; } = new();
 }
 
 public sealed record HookCostDto(string Name, double AvgMs, long Calls);
@@ -107,7 +109,8 @@ public sealed record InteractionDto(
     string Kind,       // "co-spike" | "nested-call" | "cross-session"
     double Strength,   // surge ratio, ms, or cost multiplier
     long Count,
-    string Detail);
+    string Detail,
+    double EstimatedExtraMs = 0.0);
 
 public sealed record TimelineMinuteDto(
     int Minute,

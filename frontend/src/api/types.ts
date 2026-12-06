@@ -77,6 +77,8 @@ export interface TopModSummary {
   statusTag: string;
   sessionInteractions: number;
   topHooks: HookCost[];
+  dependsOn?: string[];
+  requiredBy?: string[];
 }
 
 export interface AutoPausedHook {
@@ -140,6 +142,8 @@ export interface ModRow {
   spikeCount: number;
   statusTag: 'Drop?' | 'Heavy' | 'GC' | 'Active' | 'Utility' | 'Light' | 'Warming' | string;
   rosterTotal: number;
+  dependsOn?: string[];
+  requiredBy?: string[];
   sessionInteractions: number;
   lifetimeRuns: number;
   lifetimeInteractions: number;
@@ -152,6 +156,7 @@ export interface InteractionItem {
   strength: number;
   count: number;
   detail: string;
+  estimatedExtraMs?: number;
 }
 
 export interface ModsResponse {
@@ -200,6 +205,8 @@ export interface ModDetailResponse {
     statusTag: string;
     usage: ModUsage;
     topHooks: HookCost[];
+    dependsOn?: string[];
+    requiredBy?: string[];
   };
   sparkline: { sessionId: string; date: string; avgMs: number; version: string }[];
   insights: InsightItem[];

@@ -1,8 +1,10 @@
 import { useMemo, useState } from 'react';
-import { ChevronRight, ChevronsUp, Link2, Search } from 'lucide-react';
+import { ChevronRight, ChevronsUp, Search } from 'lucide-react';
 import type { ModsResponse } from '../api/types';
 import { Badge, playerStatusLabel, statusTagTone } from '../components/Badge';
 import { Collapsible } from '../components/Collapsible';
+import { DependencyGraphPanel } from '../components/DependencyGraphPanel';
+import { InteractionHeatmap } from '../components/InteractionHeatmap';
 import { SlidingTabs } from '../components/SlidingTabs';
 import { ModInlinePanel } from '../panels/ModInlinePanel';
 
@@ -180,6 +182,7 @@ export function ModsView({
                       <div className="truncate font-medium text-stone-900 dark:text-stone-100">{m.displayName}</div>
                       <div className="truncate text-[11px] text-stone-400">
                         {m.name} · v{m.version}
+                        {m.requiredBy && m.requiredBy.length > 0 ? ` · used by ${m.requiredBy.slice(0, 2).join(', ')}` : ''}
                       </div>
                     </div>
                     <div className="flex items-center gap-2">
@@ -239,41 +242,11 @@ export function ModsView({
         )}
       </section>
 
-      {/* Mod x Mod Interactions Table */}
-      <section className="rounded-xl border border-stone-200 bg-white p-4 dark:border-stone-800 dark:bg-stone-900/70">
-        <div className="mb-3 flex items-center gap-2">
-          <Link2 className="h-4 w-4 text-stone-400" />
-          <h2 className="text-xs font-semibold uppercase tracking-wider text-stone-500 dark:text-stone-400">
-            Mod × Mod Interactions ({interactions.length})
-          </h2>
-        </div>
+      {/* Mod Dependency Map (Who uses SilkyUI / Luminance / libraries?) */}
+      <DependencyGraphPanel mods={mods} onInspectMod={onToggleMod} />
 
-        {interactions.length === 0 ? (
-          <p className="text-xs text-stone-500 dark:text-stone-400">
-            No cross-mod co-spikes, heavy nested call chains, or cross-session amplification detected yet.
-          </p>
-        ) : (
-          <div className="divide-y divide-stone-100 dark:divide-stone-800/70">
-            {interactions.map((inter, idx) => (
-              <div key={`${inter.modA}-${inter.modB}-${idx}`} className="flex flex-wrap items-center justify-between gap-3 py-2.5 text-xs first:pt-0 last:pb-0">
-                <div className="flex flex-wrap items-center gap-2">
-                  <Badge tone={inter.kind === 'co-spike' ? 'orange' : inter.kind === 'nested-call' ? 'purple' : 'amber'}>
-                    {inter.kind}
-                  </Badge>
-                  <button type="button" onClick={() => onToggleMod(inter.modA)} className="cursor-pointer font-medium text-stone-900 hover:underline dark:text-stone-100">
-                    {inter.modA}
-                  </button>
-                  <span className="text-stone-400">{inter.kind === 'nested-call' ? '→' : '+'}</span>
-                  <button type="button" onClick={() => onToggleMod(inter.modB)} className="cursor-pointer font-medium text-stone-900 hover:underline dark:text-stone-100">
-                    {inter.modB}
-                  </button>
-                </div>
-                <span className="text-stone-600 dark:text-stone-300">{inter.detail}</span>
-              </div>
-            ))}
-          </div>
-        )}
-      </section>
+      {/* Interactive Mod x Mod Conflict Heatmap */}
+      <InteractionHeatmap mods={mods} interactions={interactions} onInspectMod={onToggleMod} />
     </div>
   );
 }

@@ -161,6 +161,14 @@ public sealed class LoaderIlSafetyTests
         Assert.Equal(1, calls[0 * 3 + 1]); // Mod 0 -> Mod 1 edge recorded
         Assert.Equal(0, calls[1 * 3 + 0]);
 
+        // VanillaDetours (On.*) wrapper calling another mod's loader hook must NEVER log a bogus Mod 0 -> Mod 2 edge.
+        ProbeStack.EnterFixed(0, 0, (int)HookCategory.VanillaDetours);
+        ProbeStack.EnterFixed(2, 2, (int)HookCategory.Systems);
+        ProbeStack.Leave();
+        ProbeStack.Leave();
+        PerModAttribution.HarvestNestedMatrix(calls, ticks);
+        Assert.Equal(0, calls[0 * 3 + 2]);
+
         ProbeStack.Enabled = false;
     }
 

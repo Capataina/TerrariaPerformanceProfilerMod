@@ -24,28 +24,30 @@ public static class InteractionAnalyzer
     {
         var results = new List<InteractionDto>();
 
-        // 1. Same-tick co-spikes.
+        // 1. Same-tick co-spikes (frame-hurting combinations surging together during real lag spikes).
         foreach (CoSpikePair pair in coSpikes)
         {
             if ((uint)pair.ModA >= (uint)modNames.Count || (uint)pair.ModB >= (uint)modNames.Count)
                 continue;
+            double estExtra = Math.Round(Math.Max(0.5, pair.AvgSurgeRatio * 1.2), 1);
             results.Add(new InteractionDto(
                 ModA: modNames[pair.ModA],
                 ModB: modNames[pair.ModB],
                 Kind: "co-spike",
                 Strength: pair.AvgSurgeRatio,
                 Count: pair.SharedSpikeCount,
-                Detail: $"Co-spiked on {pair.SharedSpikeCount} ticks ({pair.AvgSurgeRatio:0.0}× baseline)"));
+                Detail: $"Both surged {pair.AvgSurgeRatio:0.0}× above normal on {pair.SharedSpikeCount} lag spikes",
+                EstimatedExtraMs: estExtra));
         }
 
-        // 2. Causal nested ModA -> ModB calls (via ProbeStack / Mod.Call).
+        // 2. Direct heavy causal ModA -> ModB calls (strictly Mod.Call or direct *Loader -> mod calls >= 0.30 ms/t).
         double tickDiv = Math.Max(1.0, totalTicks);
         foreach (NestedCallEdge edge in nestedEdges)
         {
             if ((uint)edge.CallerModId >= (uint)modNames.Count || (uint)edge.CalleeModId >= (uint)modNames.Count)
                 continue;
             double msPerTick = edge.TotalMs / tickDiv;
-            if (msPerTick < 0.05 && edge.CallCount < 100)
+            if (msPerTick < 0.30)
                 continue;
             results.Add(new InteractionDto(
                 ModA: modNames[edge.CallerModId],
@@ -53,7 +55,8 @@ public static class InteractionAnalyzer
                 Kind: "nested-call",
                 Strength: Math.Round(msPerTick, 3),
                 Count: edge.CallCount,
-                Detail: $"{modNames[edge.CallerModId]} invoked {modNames[edge.CalleeModId]} {edge.CallCount:N0}× ({msPerTick:0.00} ms/t)"));
+                Detail: $"{modNames[edge.CallerModId]} directly triggers {modNames[edge.CalleeModId]} ({msPerTick:0.0} ms/frame across {edge.CallCount:N0} calls)",
+                EstimatedExtraMs: Math.Round(msPerTick, 2)));
         }
 
         // 3. Cross-session co-occurrence (requires >= 4 total sessions with distinct modlists).
@@ -127,7 +130,8 @@ public static class InteractionAnalyzer
                         Kind: "cross-session",
                         Strength: Math.Round(mult, 2),
                         Count: withCnt,
-                        Detail: $"{modA} runs {mult:0.0}× heavier when {modB} is enabled ({withAvg:0.00} vs {withoutAvg:0.00} ms/t)"));
+                        Detail: $"{modA} runs {mult:0.0}× heavier when {modB} is enabled (+{(withAvg - withoutAvg):0.0} ms/frame)",
+                        EstimatedExtraMs: Math.Round(Math.Max(0, withAvg - withoutAvg), 2)));
                     break; // Report top peer per modA to avoid noise.
                 }
             }

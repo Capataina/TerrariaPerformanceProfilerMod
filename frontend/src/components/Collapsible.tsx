@@ -10,64 +10,55 @@ interface CollapsibleProps {
 
 /**
  * Smooth, interruptible bidirectional accordion animation:
- * - Animates exact pixel height via ResizeObserver (so even async-loaded drawers like ModInlinePanel
- *   glide smoothly from 0px -> full height instead of snapping when data arrives).
- * - Animates BOTH opening (0px -> measured height + fade/slide in) AND closing (locked height -> 0px
- *   + fade/slide out) over 260ms/220ms with Emil Kowalski ease-out-quint physics.
+ * - Tracks exact pixel height via ResizeObserver (animating async-loaded drawers cleanly from 0px -> full height).
+ * - Animates BOTH open and close cleanly without re-triggering effects on mounted state changes.
  * - Supports unlimited simultaneous multi-open instances cleanly.
  */
 export function Collapsible({ open, children, className = '', id }: CollapsibleProps) {
   const [mounted, setMounted] = useState(open);
-  const [heightPx, setHeightPx] = useState<number>(open ? -1 : 0); // -1 = auto after settled
+  const [heightPx, setHeightPx] = useState<number>(open ? -1 : 0);
   const [visible, setVisible] = useState(open);
   const innerRef = useRef<HTMLDivElement | null>(null);
-  const closeTimerRef = useRef<number>(0);
+  const mountedRef = useRef(mounted);
+  mountedRef.current = mounted;
 
-  // Manage mount / open / close choreography
   useEffect(() => {
-    window.clearTimeout(closeTimerRef.current);
+    let raf1 = 0;
+    let raf2 = 0;
+    let closeTimer = 0;
 
     if (open) {
       setMounted(true);
-      let raf1 = 0;
-      let raf2 = 0;
       raf1 = window.requestAnimationFrame(() => {
-        const measured = innerRef.current?.scrollHeight ?? 0;
-        setHeightPx(measured);
+        const h = innerRef.current?.scrollHeight ?? 0;
+        if (h > 0) setHeightPx(h);
         raf2 = window.requestAnimationFrame(() => {
           setVisible(true);
+          const h2 = innerRef.current?.scrollHeight ?? 0;
+          if (h2 > 0) setHeightPx(h2);
         });
       });
-      return () => {
-        window.cancelAnimationFrame(raf1);
-        window.cancelAnimationFrame(raf2);
-      };
-    }
-
-    // Closing: lock current rendered height first, then transition smoothly down to 0px
-    if (mounted) {
+    } else if (mountedRef.current) {
       const currentH = innerRef.current?.scrollHeight ?? 0;
       setHeightPx(currentH);
-      let raf1 = 0;
-      let raf2 = 0;
       raf1 = window.requestAnimationFrame(() => {
         raf2 = window.requestAnimationFrame(() => {
           setVisible(false);
           setHeightPx(0);
         });
       });
-      closeTimerRef.current = window.setTimeout(() => {
+      closeTimer = window.setTimeout(() => {
         setMounted(false);
-      }, 260);
-      return () => {
-        window.cancelAnimationFrame(raf1);
-        window.cancelAnimationFrame(raf2);
-      };
+      }, 270);
     }
-    return undefined;
-  }, [open, mounted]);
 
-  // Keep height gliding smoothly whenever inner async content loads or resizes while open
+    return () => {
+      window.cancelAnimationFrame(raf1);
+      window.cancelAnimationFrame(raf2);
+      window.clearTimeout(closeTimer);
+    };
+  }, [open]);
+
   useLayoutEffect(() => {
     if (!mounted || !open) return;
     const el = innerRef.current;
@@ -91,9 +82,7 @@ export function Collapsible({ open, children, className = '', id }: CollapsibleP
       id={id}
       className={`collapsible-shell ${className}`}
       data-open={visible ? 'true' : 'false'}
-      style={{
-        height: heightPx < 0 ? 'auto' : `${heightPx}px`,
-      }}
+      style={{ height: heightPx < 0 ? 'auto' : `${heightPx}px` }}
     >
       <div ref={innerRef} className="collapsible-inner">
         {children}

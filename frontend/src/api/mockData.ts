@@ -14,16 +14,16 @@ import type {
 
 function buildMockMods(): ModRow[] {
   const core: ModRow[] = [
-    { name: 'CalamityMod', displayName: 'Calamity Mod', version: '2.0.5', archetype: 'Content', avgMs: 4.82, updateMs: 3.41, drawMs: 1.41, sharePct: 33.9, allocKbPerSec: 1240, ramMb: 612, stallCount: 1, spikeCount: 5, statusTag: 'Heavy', rosterTotal: 5831, sessionInteractions: 18420, lifetimeRuns: 6, lifetimeInteractions: 112400 },
-    { name: 'CalamityVanities', displayName: "Calamity's Vanities", version: '11.0.13', archetype: 'Content', avgMs: 2.14, updateMs: 1.72, drawMs: 0.42, sharePct: 15.1, allocKbPerSec: 420, ramMb: 78, stallCount: 0, spikeCount: 2, statusTag: 'Drop?', rosterTotal: 1120, sessionInteractions: 0, lifetimeRuns: 6, lifetimeInteractions: 0 },
-    { name: 'MagicStorage', displayName: 'Magic Storage', version: '0.6.0.4', archetype: 'Content', avgMs: 1.44, updateMs: 1.12, drawMs: 0.32, sharePct: 10.1, allocKbPerSec: 890, ramMb: 34, stallCount: 2, spikeCount: 4, statusTag: 'GC', rosterTotal: 94, sessionInteractions: 4120, lifetimeRuns: 6, lifetimeInteractions: 29400 },
-    { name: 'FargosSouls', displayName: "Fargo's Souls Mod", version: '1.6.11', archetype: 'Content', avgMs: 1.28, updateMs: 0.89, drawMs: 0.39, sharePct: 9.0, allocKbPerSec: 180, ramMb: 142, stallCount: 0, spikeCount: 1, statusTag: 'Active', rosterTotal: 910, sessionInteractions: 840, lifetimeRuns: 6, lifetimeInteractions: 5200 },
-    { name: 'ThoriumMod', displayName: 'Thorium Mod', version: '1.7.1.6', archetype: 'Content', avgMs: 0.94, updateMs: 0.78, drawMs: 0.16, sharePct: 6.6, allocKbPerSec: 95, ramMb: 285, stallCount: 0, spikeCount: 1, statusTag: 'Drop?', rosterTotal: 2940, sessionInteractions: 0, lifetimeRuns: 6, lifetimeInteractions: 0 },
-    { name: 'RecipeBrowser', displayName: 'Recipe Browser', version: '0.10.6', archetype: 'Utility', avgMs: 0.48, updateMs: 0.14, drawMs: 0.34, sharePct: 3.4, allocKbPerSec: 110, ramMb: 22, stallCount: 0, spikeCount: 2, statusTag: 'Utility', rosterTotal: 0, sessionInteractions: 320, lifetimeRuns: 6, lifetimeInteractions: 1940 },
-    { name: 'InfernumMode', displayName: 'Calamity Infernum', version: '2.0.1', archetype: 'Content', avgMs: 0.62, updateMs: 0.21, drawMs: 0.41, sharePct: 4.4, allocKbPerSec: 140, ramMb: 190, stallCount: 0, spikeCount: 0, statusTag: 'Active', rosterTotal: 214, sessionInteractions: 620, lifetimeRuns: 4, lifetimeInteractions: 2100 },
-    { name: 'Nitrate', displayName: 'Not Quite Nitrate', version: '1.4.2', archetype: 'Utility', avgMs: 0.31, updateMs: 0.08, drawMs: 0.23, sharePct: 2.2, allocKbPerSec: 12, ramMb: 6, stallCount: 0, spikeCount: 0, statusTag: 'Utility', rosterTotal: 0, sessionInteractions: 0, lifetimeRuns: 6, lifetimeInteractions: 0 },
-    { name: 'BossChecklist', displayName: 'Boss Checklist', version: '2.2.2', archetype: 'Utility', avgMs: 0.19, updateMs: 0.06, drawMs: 0.13, sharePct: 1.3, allocKbPerSec: 18, ramMb: 19, stallCount: 0, spikeCount: 0, statusTag: 'Utility', rosterTotal: 0, sessionInteractions: 180, lifetimeRuns: 6, lifetimeInteractions: 920 },
-    { name: 'StarsAbove', displayName: 'The Stars Above', version: '2.1.4', archetype: 'Content', avgMs: 0.54, updateMs: 0.42, drawMs: 0.12, sharePct: 3.8, allocKbPerSec: 65, ramMb: 164, stallCount: 0, spikeCount: 0, statusTag: 'Drop?', rosterTotal: 420, sessionInteractions: 0, lifetimeRuns: 5, lifetimeInteractions: 0 },
+    { name: 'CalamityMod', displayName: 'Calamity Mod', version: '2.0.5', archetype: 'Content', avgMs: 4.82, updateMs: 3.41, drawMs: 1.41, sharePct: 33.9, allocKbPerSec: 1240, ramMb: 612, stallCount: 1, spikeCount: 5, statusTag: 'Heavy', rosterTotal: 5831, dependsOn: ['Luminance'], requiredBy: ['CalamityVanities', 'InfernumMode'], sessionInteractions: 18420, lifetimeRuns: 6, lifetimeInteractions: 112400 },
+    { name: 'CalamityVanities', displayName: "Calamity's Vanities", version: '11.0.13', archetype: 'Content', avgMs: 2.14, updateMs: 1.72, drawMs: 0.42, sharePct: 15.1, allocKbPerSec: 420, ramMb: 78, stallCount: 0, spikeCount: 2, statusTag: 'Drop?', rosterTotal: 1120, dependsOn: ['CalamityMod'], requiredBy: [], sessionInteractions: 0, lifetimeRuns: 6, lifetimeInteractions: 0 },
+    { name: 'MagicStorage', displayName: 'Magic Storage', version: '0.6.0.4', archetype: 'Content', avgMs: 1.44, updateMs: 1.12, drawMs: 0.32, sharePct: 10.1, allocKbPerSec: 890, ramMb: 34, stallCount: 2, spikeCount: 4, statusTag: 'GC', rosterTotal: 94, dependsOn: ['SerousCommonLib'], requiredBy: [], sessionInteractions: 4120, lifetimeRuns: 6, lifetimeInteractions: 29400 },
+    { name: 'FargosSouls', displayName: "Fargo's Souls Mod", version: '1.6.11', archetype: 'Content', avgMs: 1.28, updateMs: 0.89, drawMs: 0.39, sharePct: 9.0, allocKbPerSec: 180, ramMb: 142, stallCount: 0, spikeCount: 1, statusTag: 'Active', rosterTotal: 910, dependsOn: [], requiredBy: [], sessionInteractions: 840, lifetimeRuns: 6, lifetimeInteractions: 5200 },
+    { name: 'ThoriumMod', displayName: 'Thorium Mod', version: '1.7.1.6', archetype: 'Content', avgMs: 0.94, updateMs: 0.78, drawMs: 0.16, sharePct: 6.6, allocKbPerSec: 95, ramMb: 285, stallCount: 0, spikeCount: 1, statusTag: 'Drop?', rosterTotal: 2940, dependsOn: [], requiredBy: [], sessionInteractions: 0, lifetimeRuns: 6, lifetimeInteractions: 0 },
+    { name: 'RecipeBrowser', displayName: 'Recipe Browser', version: '0.10.6', archetype: 'Utility', avgMs: 0.48, updateMs: 0.14, drawMs: 0.34, sharePct: 3.4, allocKbPerSec: 110, ramMb: 22, stallCount: 0, spikeCount: 2, statusTag: 'Utility', rosterTotal: 0, dependsOn: [], requiredBy: [], sessionInteractions: 320, lifetimeRuns: 6, lifetimeInteractions: 1940 },
+    { name: 'InfernumMode', displayName: 'Calamity Infernum', version: '2.0.1', archetype: 'Content', avgMs: 0.62, updateMs: 0.21, drawMs: 0.41, sharePct: 4.4, allocKbPerSec: 140, ramMb: 190, stallCount: 0, spikeCount: 0, statusTag: 'Active', rosterTotal: 214, dependsOn: ['CalamityMod', 'Luminance'], requiredBy: [], sessionInteractions: 620, lifetimeRuns: 4, lifetimeInteractions: 2100 },
+    { name: 'Luminance', displayName: 'Luminance', version: '1.0.14', archetype: 'Utility', avgMs: 0.44, updateMs: 0.04, drawMs: 0.40, sharePct: 3.1, allocKbPerSec: 28, ramMb: 8, stallCount: 0, spikeCount: 0, statusTag: 'Utility', rosterTotal: 0, dependsOn: [], requiredBy: ['CalamityMod', 'InfernumMode'], sessionInteractions: 380, lifetimeRuns: 6, lifetimeInteractions: 2400 },
+    { name: 'SerousCommonLib', displayName: 'SerousCommonLib', version: '1.0.7', archetype: 'Utility', avgMs: 0.19, updateMs: 0.06, drawMs: 0.13, sharePct: 1.3, allocKbPerSec: 18, ramMb: 6, stallCount: 0, spikeCount: 0, statusTag: 'Utility', rosterTotal: 0, dependsOn: [], requiredBy: ['MagicStorage'], sessionInteractions: 180, lifetimeRuns: 6, lifetimeInteractions: 920 },
+    { name: 'StarsAbove', displayName: 'The Stars Above', version: '2.1.4', archetype: 'Content', avgMs: 0.54, updateMs: 0.42, drawMs: 0.12, sharePct: 3.8, allocKbPerSec: 65, ramMb: 164, stallCount: 0, spikeCount: 0, statusTag: 'Drop?', rosterTotal: 420, dependsOn: [], requiredBy: [], sessionInteractions: 0, lifetimeRuns: 5, lifetimeInteractions: 0 },
   ];
 
   // Add realistic tail up to 94 mods to test tail-collapse & scroll stability.
@@ -144,6 +144,8 @@ export const MOCK_OVERVIEW: OverviewResponse = {
     ramMb: m.ramMb,
     statusTag: m.statusTag,
     sessionInteractions: m.sessionInteractions,
+    dependsOn: m.dependsOn,
+    requiredBy: m.requiredBy,
     topHooks: [
       { name: `${m.name}System.PostUpdateEverything`, avgMs: Number((m.avgMs * 0.48).toFixed(3)), calls: 2400 },
       { name: `On.Main.DrawInterface (${m.name})`, avgMs: Number((m.drawMs * 0.65).toFixed(3)), calls: 2400 },
@@ -200,9 +202,9 @@ export const MOCK_MODS_RESPONSE: ModsResponse = {
   modCount: MOCK_MODS.length,
   mods: MOCK_MODS,
   interactions: [
-    { modA: 'MagicStorage', modB: 'RecipeBrowser', kind: 'co-spike', strength: 3.4, count: 11, detail: 'Co-spiked on 11 ticks (3.4× baseline)' },
-    { modA: 'InfernumMode', modB: 'CalamityMod', kind: 'nested-call', strength: 0.42, count: 14280, detail: 'InfernumMode invoked CalamityMod 14,280× (0.42 ms/t)' },
-    { modA: 'CalamityMod', modB: 'FargosSouls', kind: 'cross-session', strength: 2.3, count: 4, detail: 'CalamityMod runs 2.3× heavier when FargosSouls is enabled (4.82 vs 2.10 ms/t)' },
+    { modA: 'MagicStorage', modB: 'RecipeBrowser', kind: 'co-spike', strength: 3.4, count: 11, detail: 'Both surged 3.4× above normal on 11 lag spikes during crafting/storage searches', estimatedExtraMs: 4.1 },
+    { modA: 'InfernumMode', modB: 'CalamityMod', kind: 'nested-call', strength: 0.42, count: 14280, detail: 'Calamity Infernum directly triggers Calamity Mod (0.4 ms/frame across 14,280 calls)', estimatedExtraMs: 0.42 },
+    { modA: 'CalamityMod', modB: 'FargosSouls', kind: 'cross-session', strength: 2.3, count: 4, detail: 'Calamity Mod runs 2.3× heavier when Fargo’s Souls Mod is enabled (+2.7 ms/frame)', estimatedExtraMs: 2.72 },
   ],
 };
 

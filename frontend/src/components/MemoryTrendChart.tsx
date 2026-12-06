@@ -10,7 +10,7 @@ interface MemoryTrendChartProps {
 export function MemoryTrendChart({ minutes, recentSeconds }: MemoryTrendChartProps) {
   const wrapRef = useRef<HTMLDivElement | null>(null);
   const svgBoxRef = useRef<HTMLDivElement | null>(null);
-  const [svgSize, setSvgSize] = useState({ w: 720, h: 280 });
+  const [svgWidth, setSvgWidth] = useState(720);
   const [hoverIdx, setHoverIdx] = useState<number | null>(null);
 
   useLayoutEffect(() => {
@@ -18,10 +18,7 @@ export function MemoryTrendChart({ minutes, recentSeconds }: MemoryTrendChartPro
     if (!el) return;
     const measure = () => {
       const rect = el.getBoundingClientRect();
-      setSvgSize({
-        w: Math.max(320, Math.floor(rect.width)),
-        h: Math.max(220, Math.floor(rect.height)),
-      });
+      setSvgWidth(Math.max(320, Math.floor(rect.width)));
     };
     measure();
     const ro = new ResizeObserver(measure);
@@ -53,8 +50,8 @@ export function MemoryTrendChart({ minutes, recentSeconds }: MemoryTrendChartPro
     );
   }
 
-  const w = svgSize.w;
-  const h = svgSize.h;
+  const w = svgWidth;
+  const h = 300;
   const padL = 48;
   const padR = 14;
   const padT = 18;
@@ -97,8 +94,8 @@ export function MemoryTrendChart({ minutes, recentSeconds }: MemoryTrendChartPro
         </div>
       </div>
 
-      <div ref={svgBoxRef} className="min-h-[240px] flex-1">
-        <svg width={w} height={h} viewBox={`0 0 ${w} ${h}`} className="block h-full w-full select-none overflow-visible">
+      <div ref={svgBoxRef} className="h-[300px] w-full overflow-hidden">
+        <svg width={w} height={h} viewBox={`0 0 ${w} ${h}`} className="block h-full w-full select-none overflow-hidden">
         {[0, 0.5, 1].map((t) => {
           const val = yMin + t * (yMax - yMin);
           const y = yOf(val);
@@ -125,12 +122,14 @@ export function MemoryTrendChart({ minutes, recentSeconds }: MemoryTrendChartPro
         {points.map((p, i) => {
           const x = xOf(i);
           const colW = Math.max(10, plotW / Math.max(1, points.length));
+          const rx = Math.max(padL, x - colW / 2);
+          const rx2 = Math.min(padL + plotW, x + colW / 2);
           return (
             <rect
               key={`${p.label}-${i}`}
-              x={x - colW / 2}
+              x={rx}
               y={padT}
-              width={colW}
+              width={Math.max(2, rx2 - rx)}
               height={plotH}
               fill="transparent"
               onMouseEnter={() => setHoverIdx(i)}

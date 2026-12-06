@@ -31,6 +31,23 @@ test.describe('Performance Profiler Dashboard (Inline Multi-Open Drawers, Motion
       await page.screenshot({ path: path.join(SHOT_DIR, '01-overview-dark-1440.png'), fullPage: true });
     }
 
+    // Verify expanding & collapsing Biggest Lag Sources rows (including lower rows!) never gets blocked by Session History SVG
+    // and never height-ratchets the left card permanently.
+    const timelineBox = page.getByTestId('session-timeline-chart');
+    const initialTimelineH = (await timelineBox.boundingBox())!.height;
+    const topModBtns = page.locator('[data-testid^="overview-mod-"]');
+    await topModBtns.nth(0).click();
+    await topModBtns.nth(2).click();
+    await topModBtns.nth(3).click();
+    await expect(page.locator('[data-testid^="mod-inline-"]')).toHaveCount(3);
+    await topModBtns.nth(0).click();
+    await topModBtns.nth(2).click();
+    await topModBtns.nth(3).click();
+    await page.waitForTimeout(320);
+    await expect(page.locator('[data-testid^="mod-inline-"]')).toHaveCount(0);
+    const afterTimelineH = (await timelineBox.boundingBox())!.height;
+    expect(Math.abs(afterTimelineH - initialTimelineH)).toBeLessThanOrEqual(4);
+
     // Clicking a red/amber freeze pin on Session History expands that freeze card below
     const firstPin = page.locator('[data-testid^="stall-pin-"]').first();
     if (await firstPin.isVisible()) {
@@ -60,9 +77,11 @@ test.describe('Performance Profiler Dashboard (Inline Multi-Open Drawers, Motion
     await page.getByTestId('health-pill').click();
     await expect(page.getByTestId('health-inline-panel')).toHaveCount(0);
 
-    // Mods tab + multi-open inline drawers (open 3 mods simultaneously!) + search focus stability
+    // Mods tab + Dependency Map + Conflict Heatmap + multi-open inline drawers
     await page.getByTestId('nav-mods').click();
     await expect(page.getByPlaceholder('Search mods...')).toBeVisible();
+    await expect(page.getByTestId('dependency-graph')).toBeVisible();
+    await expect(page.getByTestId('interaction-heatmap')).toBeVisible();
     await assertNoOverflow();
 
     const modRows = page.locator('[data-testid^="mod-row-"]');

@@ -31,7 +31,9 @@ public sealed record ProfiledModInfo(
     string Version,
     ModArchetype Archetype,
     bool IsSelf,
-    ModContentInventory Inventory);
+    ModContentInventory Inventory,
+    string[] DependsOn,
+    string[] RequiredBy);
 
 /// <summary>
 /// Discovers loaded tModLoader mods at PostSetupContent, builds the fast Assembly -> modId lookup,
@@ -71,6 +73,7 @@ public static class ModRoster
         }
 
         var inventories = ScanContentInventories(discovered.Count);
+        var (dependsOnMap, requiredByMap) = ScanDependencies(discovered);
 
         var infos = new ProfiledModInfo[discovered.Count];
         for (int i = 0; i < discovered.Count; i++)
@@ -88,7 +91,9 @@ public static class ModRoster
                 Version: mod.Version?.ToString() ?? "0.0.0",
                 Archetype: archetype,
                 IsSelf: isSelf,
-                Inventory: inv);
+                Inventory: inv,
+                DependsOn: dependsOnMap[i],
+                RequiredBy: requiredByMap[i]);
         }
 
         _mods = infos;
@@ -191,6 +196,85 @@ public static class ModRoster
                 items[i], npcs[i], bosses[i], biomes[i], tiles[i], buffs[i], projs[i], mounts[i], accs[i]);
         }
         return result;
+    }
+
+    private static (string[][] DependsOn, string[][] RequiredBy) ScanDependencies(List<(Mod Mod, int Id)> discovered)
+    {
+        int n = discovered.Count;
+        var deps = new HashSet<string>[n];
+        var reqBy = new HashSet<string>[n];
+        for (int i = 0; i < n; i++)
+        {
+            deps[i] = new HashSet<string>(StringComparer.Ordinal);
+            reqBy[i] = new HashSet<string>(StringComparer.Ordinal);
+        }
+
+        // Reflection helpers for BuildProperties.ReadModFile(mod.File) -> RefNames(includeWeak: false)
+        PropertyInfo? fileProp = typeof(Mod).GetProperty("File", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
+        Type? bpType = typeof(Mod).Assembly.GetType("Terraria.ModLoader.Core.BuildProperties");
+        MethodInfo? readModFile = bpType?.GetMethod("ReadModFile", BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic);
+        MethodInfo? refNamesMethod = bpType?.GetMethod("RefNames", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
+
+        for (int i = 0; i < n; i++)
+        {
+            Mod mod = discovered[i].Mod;
+            // 1. Standard .NET assembly references (zero reflection, catches every strong code dependency like ImproveGame -> SilkyUIFramework).
+            try
+            {
+                AssemblyName[]? asmRefs = mod.Code?.GetReferencedAssemblies();
+                if (asmRefs is not null)
+                {
+                    foreach (AssemblyName r in asmRefs)
+                    {
+                        if (r.Name is not null && !string.Equals(r.Name, mod.Name, StringComparison.Ordinal) && NameToMod.ContainsKey(r.Name))
+                            deps[i].Add(r.Name);
+                    }
+                }
+            }
+            catch { }
+
+            // 2. tModLoader BuildProperties strong references (catches content-only deps like CalamityModMusic -> CalamityMod).
+            try
+            {
+                object? modFile = fileProp?.GetValue(mod);
+                if (modFile is not null && readModFile is not null && refNamesMethod is not null)
+                {
+                    object? bp = readModFile.Invoke(null, new[] { modFile });
+                    if (bp is not null && refNamesMethod.Invoke(bp, new object[] { false }) is IEnumerable<string> refs)
+                    {
+                        foreach (string r in refs)
+                        {
+                            if (!string.IsNullOrEmpty(r) && !string.Equals(r, mod.Name, StringComparison.Ordinal) && NameToMod.ContainsKey(r))
+                                deps[i].Add(r);
+                        }
+                    }
+                }
+            }
+            catch { }
+
+            foreach (string target in deps[i])
+            {
+                if (NameToMod.TryGetValue(target, out int targetId))
+                    reqBy[targetId].Add(mod.Name);
+            }
+        }
+
+        var dependsOnArr = new string[n][];
+        var requiredByArr = new string[n][];
+        for (int i = 0; i < n; i++)
+        {
+            dependsOnArr[i] = deps[i].Count == 0 ? Array.Empty<string>() : SortSet(deps[i]);
+            requiredByArr[i] = reqBy[i].Count == 0 ? Array.Empty<string>() : SortSet(reqBy[i]);
+        }
+        return (dependsOnArr, requiredByArr);
+    }
+
+    private static string[] SortSet(HashSet<string> set)
+    {
+        var arr = new string[set.Count];
+        set.CopyTo(arr);
+        Array.Sort(arr, StringComparer.Ordinal);
+        return arr;
     }
 
     public static (string NameHash, string VersionHash) ComputeFingerprints(IReadOnlyList<ProfiledModInfo> mods)

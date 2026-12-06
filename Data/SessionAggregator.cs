@@ -242,7 +242,9 @@ public sealed class SessionAggregator
                 RosterTotal = info.Inventory.Total,
                 StatusTag = tag,
                 Usage = usageDto,
-                TopHooks = topHooks
+                TopHooks = topHooks,
+                DependsOn = info.DependsOn.Length > 0 ? new List<string>(info.DependsOn) : new List<string>(),
+                RequiredBy = info.RequiredBy.Length > 0 ? new List<string>(info.RequiredBy) : new List<string>()
             });
         }
 

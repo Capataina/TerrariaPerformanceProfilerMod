@@ -196,7 +196,10 @@ public static class ProbeStack
 
             parent.ChildTicks += elapsedTicks;
             parent.ChildAllocBytes += elapsedBytes;
-            if (f.ModId >= 0 && parent.ModId >= 0 && parent.ModId != f.ModId)
+            // Only record causal ModA -> ModB nested edges for explicit Mod.Call or direct *Loader -> mod calls.
+            // Never blame an On.* vanilla detour wrapper as "calling" every other mod executing inside the game loop.
+            bool causalEdge = f.Category == HookCategory.CrossModCall || parent.Category != HookCategory.VanillaDetours;
+            if (causalEdge && f.ModId >= 0 && parent.ModId >= 0 && parent.ModId != f.ModId)
                 PerModAttribution.RecordNestedCall(parent.ModId, f.ModId, elapsedTicks);
             break;
         }

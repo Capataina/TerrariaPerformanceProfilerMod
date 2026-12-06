@@ -415,8 +415,8 @@ export function OverviewView({
         </button>
       </div>
 
-      {/* Row 2: Full-Session History (FPS / Memory) + Biggest Lag Sources side-by-side */}
-      <div className="grid grid-cols-1 gap-5 xl:grid-cols-12">
+      {/* Row 2: Full-Session History (FPS / Memory) + Biggest Lag Sources side-by-side (items-start prevents height ratchet!) */}
+      <div className="grid grid-cols-1 items-start gap-5 xl:grid-cols-12">
         <section className="flex flex-col rounded-xl border border-stone-200 bg-white p-5 xl:col-span-7 dark:border-stone-800 dark:bg-stone-900/70">
           <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
             <div>
@@ -494,7 +494,7 @@ export function OverviewView({
                       className="row-interactive flex w-full cursor-pointer flex-col gap-1.5 px-3.5 py-2.5 text-left text-xs"
                     >
                       <div className="flex w-full items-center justify-between gap-2">
-                        <div className="flex min-w-0 items-center gap-2">
+                        <div className="flex min-w-0 flex-wrap items-center gap-1.5">
                           <ChevronRight
                             className={`chevron-rot h-3.5 w-3.5 shrink-0 text-stone-400 ${
                               open ? 'rotate-90 text-stone-800 dark:text-stone-100' : ''
@@ -504,6 +504,12 @@ export function OverviewView({
                             {m.displayName}
                           </span>
                           <Badge tone={statusTagTone(m.statusTag)}>{playerStatusLabel(m.statusTag)}</Badge>
+                          {m.requiredBy && m.requiredBy.length > 0 && (
+                            <span className="truncate text-[11px] text-stone-400 dark:text-stone-500">
+                              used by {m.requiredBy.slice(0, 2).join(', ')}
+                              {m.requiredBy.length > 2 ? ` +${m.requiredBy.length - 2}` : ''}
+                            </span>
+                          )}
                         </div>
                         <span className="num shrink-0 font-semibold text-stone-900 dark:text-stone-100">
                           {m.avgMs.toFixed(1)} ms

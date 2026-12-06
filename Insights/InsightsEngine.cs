@@ -64,17 +64,21 @@ public static class InsightsEngine
             {
                 if (mod.AvgMs >= 1.5 && mod.SharePct >= 15.0)
                 {
+                    string depHint = FormatRequiredByHint(mod, current);
+                    string depAction = mod.RequiredBy.Count > 0
+                        ? $" (required by {string.Join(", ", mod.RequiredBy.Take(2))} — disable those together if you remove it)"
+                        : "";
                     string action = mod.DrawMs > mod.UpdateMs
-                        ? $"Open {mod.Name}'s Mod Config and turn down visual effects, blur, or HUD overlays."
-                        : $"Open {mod.Name}'s Mod Config and check for background scan or auto-feature toggles.";
+                        ? $"Open {mod.Name}'s Mod Config and turn down visual effects, blur, or HUD overlays{depAction}."
+                        : $"Open {mod.Name}'s Mod Config and check for background scan or auto-feature toggles{depAction}.";
                     findings.Add(new InsightDto(
                         Id: $"heavy-utility-{mod.Name}",
                         Category: "UnusedOverhead",
                         Severity: "amber",
                         Confidence: "medium",
                         ModName: mod.Name,
-                        Headline: $"{mod.Name} is taking {mod.SharePct:0}% of your mod load ({mod.AvgMs:0.0} ms)",
-                        Summary: $"Helper/QoL mod using {mod.UpdateMs:0.0} ms on gameplay and {mod.DrawMs:0.0} ms on graphics every frame.",
+                        Headline: $"{mod.Name}{depHint} is taking {mod.SharePct:0}% of your mod load ({mod.AvgMs:0.0} ms)",
+                        Summary: $"Helper/library mod using {mod.UpdateMs:0.0} ms on gameplay and {mod.DrawMs:0.0} ms on graphics every frame.",
                         Evidence: $"Archetype=Utility (protected from Unused flag); avg={mod.AvgMs:0.00} ms/t, alloc={mod.AllocKbPerSec:0} KB/s.",
                         Action: action));
                 }
@@ -333,17 +337,30 @@ public static class InsightsEngine
             double drawShare = mod.DrawMs / Math.Max(0.01, mod.AvgMs);
             if (drawShare < 0.60) continue;
 
+            string depHint = FormatRequiredByHint(mod, current);
+            string depAction = mod.RequiredBy.Count > 0
+                ? $" (this library is required by {string.Join(", ", mod.RequiredBy.Take(2))})"
+                : "";
             findings.Add(new InsightDto(
                 Id: $"draw-bound-{mod.Name}",
                 Category: "LagAndMemory",
                 Severity: mod.DrawMs >= 2.0 ? "orange" : "info",
                 Confidence: "high",
                 ModName: mod.Name,
-                Headline: $"{mod.Name} is heavy on graphics ({drawShare * 100:0}% visual effects · {mod.DrawMs:0.0} ms)",
+                Headline: $"{mod.Name}{depHint} is heavy on graphics ({drawShare * 100:0}% visual effects · {mod.DrawMs:0.0} ms)",
                 Summary: "Almost all of this mod's lag comes from screen drawing, shaders, blur, or overlays rather than world simulation.",
                 Evidence: $"Draw={mod.DrawMs:0.00} ms/t vs Update={mod.UpdateMs:0.00} ms/t ({drawShare * 100:0.0}% draw).",
-                Action: $"Open {mod.Name}'s Mod Config and turn down shaders, blur, lighting, or particle effects."));
+                Action: $"Open {mod.Name}'s Mod Config and turn down shaders, blur, lighting, or particle effects{depAction}."));
         }
+    }
+
+    private static string FormatRequiredByHint(ModSessionDto mod, SessionDocument doc)
+    {
+        if (mod.RequiredBy.Count == 0) return "";
+        var names = mod.RequiredBy.Take(2).Select(r =>
+            doc.Mods.FirstOrDefault(x => x.Name == r)?.DisplayName ?? r);
+        string extra = mod.RequiredBy.Count > 2 ? $" +{mod.RequiredBy.Count - 2}" : "";
+        return $" (used by {string.Join(", ", names)}{extra})";
     }
 
     private static double EstimateFpsGain(double currentFrameMs, double modMs)

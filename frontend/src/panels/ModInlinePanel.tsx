@@ -150,6 +150,28 @@ export function ModInlinePanel({ modName, sessionId, refreshKey, compact = false
             </div>
           </div>
 
+          {/* Dependencies & Required By (answers "what uses this framework?") */}
+          {((mod.dependsOn && mod.dependsOn.length > 0) || (mod.requiredBy && mod.requiredBy.length > 0)) && (
+            <div className="flex flex-wrap items-center gap-4 rounded-lg border border-stone-200/90 bg-white px-3.5 py-2 text-xs dark:border-stone-800 dark:bg-stone-900/70">
+              {mod.requiredBy && mod.requiredBy.length > 0 && (
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="font-medium text-stone-500 dark:text-stone-400">Required by:</span>
+                  {mod.requiredBy.map((r) => (
+                    <Badge key={r} tone="blue">{r}</Badge>
+                  ))}
+                </div>
+              )}
+              {mod.dependsOn && mod.dependsOn.length > 0 && (
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="font-medium text-stone-500 dark:text-stone-400">Depends on:</span>
+                  {mod.dependsOn.map((d) => (
+                    <Badge key={d} tone="neutral">{d}</Badge>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+
           {/* Active Findings if any */}
           {data.insights.length > 0 && (
             <div className="grid grid-cols-1 gap-2 md:grid-cols-2">

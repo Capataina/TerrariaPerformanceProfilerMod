@@ -19,7 +19,7 @@ export function TimelineChart({
 }: TimelineChartProps) {
   const wrapRef = useRef<HTMLDivElement | null>(null);
   const svgBoxRef = useRef<HTMLDivElement | null>(null);
-  const [svgSize, setSvgSize] = useState({ w: 720, h: 280 });
+  const [svgWidth, setSvgWidth] = useState(720);
   const [hoveredIdx, setHoveredIdx] = useState<number | null>(null);
 
   useLayoutEffect(() => {
@@ -27,10 +27,7 @@ export function TimelineChart({
     if (!el) return;
     const measure = () => {
       const rect = el.getBoundingClientRect();
-      setSvgSize({
-        w: Math.max(320, Math.floor(rect.width)),
-        h: Math.max(220, Math.floor(rect.height)),
-      });
+      setSvgWidth(Math.max(320, Math.floor(rect.width)));
     };
     measure();
     const ro = new ResizeObserver(measure);
@@ -69,8 +66,8 @@ export function TimelineChart({
     );
   }
 
-  const w = svgSize.w;
-  const h = svgSize.h;
+  const w = svgWidth;
+  const h = 300;
   const padL = 34;
   const padR = 14;
   const padT = 18;
@@ -135,8 +132,8 @@ export function TimelineChart({
         </div>
       </div>
 
-      <div ref={svgBoxRef} className="min-h-[240px] flex-1">
-        <svg width={w} height={h} viewBox={`0 0 ${w} ${h}`} className="block h-full w-full select-none overflow-visible">
+      <div ref={svgBoxRef} className="h-[300px] w-full overflow-hidden">
+        <svg width={w} height={h} viewBox={`0 0 ${w} ${h}`} className="block h-full w-full select-none overflow-hidden">
         {/* Horizontal FPS grid rules */}
         {[60, 45, 30, 15].map((fps) => {
           const y = yOfFps(fps);
@@ -184,16 +181,18 @@ export function TimelineChart({
         {areaPath && <path d={areaPath} className="fill-emerald-500/10 dark:fill-emerald-500/12" />}
         <path d={linePath} fill="none" className="stroke-emerald-600 dark:stroke-emerald-400" strokeWidth="2.2" strokeLinejoin="round" />
 
-        {/* Hover scrub columns */}
+        {/* Hover scrub columns (clamped strictly inside plot bounds so 1-2 point graphs never steal neighbour clicks) */}
         {points.map((p, i) => {
           const x = xOf(p.xVal);
           const colW = Math.max(8, plotW / Math.max(1, points.length));
+          const rx = Math.max(padL, x - colW / 2);
+          const rx2 = Math.min(padL + plotW, x + colW / 2);
           return (
             <rect
               key={`${p.label}-${i}`}
-              x={x - colW / 2}
+              x={rx}
               y={padT}
-              width={colW}
+              width={Math.max(2, rx2 - rx)}
               height={plotH}
               fill="transparent"
               onMouseEnter={() => setHoveredIdx(i)}

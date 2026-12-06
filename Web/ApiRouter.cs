@@ -114,7 +114,9 @@ public sealed class ApiRouter
                 m.RamMb,
                 m.StatusTag,
                 sessionInteractions = m.Usage.InteractionsForArchetype(m.Archetype),
-                m.TopHooks
+                m.TopHooks,
+                m.DependsOn,
+                m.RequiredBy
             })
             .ToList();
 
@@ -191,6 +193,8 @@ public sealed class ApiRouter
                 m.SpikeCount,
                 m.StatusTag,
                 m.RosterTotal,
+                m.DependsOn,
+                m.RequiredBy,
                 sessionInteractions,
                 lifetimeRuns = lt.Runs + 1,
                 lifetimeInteractions = lt.Usage + sessionInteractions
