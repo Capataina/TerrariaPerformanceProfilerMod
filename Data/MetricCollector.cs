@@ -171,6 +171,10 @@ public sealed class MetricCollector
         if (!hasFocus)
             _focusHeldAcrossGap = false;
         IsPausedUnfocused = !hasFocus;
+        // When resuming after a long pause / alt-tab / game-menu gap (>250ms since previous EndTick),
+        // discard draw/audio probes accumulated while Update wasn't ticking so they never spike tick N+1.
+        if (_prevEndTs >= 0 && (now - _prevEndTs) * Time.TicksToMs > 250.0)
+            PerModAttribution.Clear();
         _tickStartTs = now;
     }
 

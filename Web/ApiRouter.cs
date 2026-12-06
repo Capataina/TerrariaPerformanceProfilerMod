@@ -346,6 +346,7 @@ public sealed class ApiRouter
             matchedLoaders = h.MatchedLoaders,
             skippedLoaders = h.SkippedLoaders,
             onDetourCount = h.OnDetourCount,
+            origSitesExcludedCount = h.OrigSitesExcludedCount,
             modCallCount = h.ModCallCount,
             activeLazyHookCount = h.ActiveLazyHookCount,
             probeCallsPerTick = h.ProbeCallsPerTick,

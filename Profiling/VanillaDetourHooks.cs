@@ -23,6 +23,7 @@ public static class VanillaDetourHooks
     private static bool _subscribed;
 
     public static int OnDetourCount { get; private set; }
+    public static int OrigSitesExcludedCount { get; private set; }
     public static int ModCallCount { get; private set; }
 
     public static void BeginWatching(Mod selfMod)
@@ -166,14 +167,17 @@ public static class VanillaDetourHooks
             string display = $"On.{targetType}.{targetName} ({entry.DeclaringType.Name})";
             int hookId = HookTable.RegisterFixedHook(modId, HookCategory.VanillaDetours, display);
 
+            RewriteResult res = default;
             var ilHook = new ILHook(entry, il =>
             {
-                LoaderIlRewriter.RewriteFixedMethod(il.Method, modId, hookId, (int)HookCategory.VanillaDetours, excludeOrigDelegate: true);
+                res = LoaderIlRewriter.RewriteFixedMethod(il.Method, modId, hookId, (int)HookCategory.VanillaDetours, excludeOrigDelegate: true);
             }, applyByDefault: true);
 
             Installed.Add(ilHook);
             _governor?.RegisterFixedHook(hookId, display, "On.*", () => { try { ilHook.Undo(); } catch { } });
             OnDetourCount++;
+            if (res.SitesInstrumented > 1)
+                OrigSitesExcludedCount += res.SitesInstrumented - 1;
         }
         catch (Exception ex)
         {
@@ -197,6 +201,7 @@ public static class VanillaDetourHooks
             Installed.Clear();
             WrappedMethods.Clear();
             OnDetourCount = 0;
+            OrigSitesExcludedCount = 0;
             ModCallCount = 0;
             _governor = null;
             _selfAssembly = null;

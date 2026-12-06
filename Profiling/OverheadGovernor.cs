@@ -95,8 +95,10 @@ public sealed class OverheadGovernor
         ReadOnlySpan<long> hookCalls,
         ReadOnlySpan<long> loaderSlotCalls,
         long totalProbeCalls,
-        double measuredNsPerProbe)
+        double measuredNsPerProbe,
+        double frameScale = 1.0)
     {
+        double scale = Math.Max(1.0, frameScale);
         List<TrackedHook>? toUndo = null;
 
         lock (_sync)
@@ -106,7 +108,8 @@ public sealed class OverheadGovernor
             {
                 TrackedHook h = _fixedHooks[i];
                 if (h.Paused || (uint)h.Id >= (uint)hookCalls.Length) continue;
-                long calls = hookCalls[h.Id];
+                long rawCalls = hookCalls[h.Id];
+                long calls = (long)(rawCalls / scale);
                 if (calls > h.PeakCalls) h.PeakCalls = calls;
 
                 if (calls >= FixedHookBurstLimit)
@@ -134,7 +137,8 @@ public sealed class OverheadGovernor
             {
                 TrackedHook h = _loaderHooks[i];
                 if (h.Paused || (uint)h.Id >= (uint)loaderSlotCalls.Length) continue;
-                long calls = loaderSlotCalls[h.Id];
+                long rawCalls = loaderSlotCalls[h.Id];
+                long calls = (long)(rawCalls / scale);
                 if (calls > h.PeakCalls) h.PeakCalls = calls;
 
                 if (calls >= LoaderSlotBurstLimit)
@@ -159,7 +163,7 @@ public sealed class OverheadGovernor
 
             // 3. Total observer-budget governor: if combined probe cost still exceeds 0.50 ms/tick,
             // shed the single highest-call-rate active hook until we are safely under budget.
-            double estOverheadMs = (totalProbeCalls * Math.Max(1.0, measuredNsPerProbe)) / 1_000_000.0;
+            double estOverheadMs = ((totalProbeCalls / scale) * Math.Max(1.0, measuredNsPerProbe)) / 1_000_000.0;
             if (estOverheadMs > TotalOverheadBudgetMs)
             {
                 _consecutiveOverBudgetTicks++;

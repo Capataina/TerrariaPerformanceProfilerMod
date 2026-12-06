@@ -12,6 +12,7 @@ public sealed record SelfHealthSnapshot(
     string[] MatchedLoaders,
     string[] SkippedLoaders,
     int OnDetourCount,
+    int OrigSitesExcludedCount,
     int ModCallCount,
     int ActiveLazyHookCount,
     double InstallRamDeltaMb,
@@ -46,6 +47,7 @@ public sealed class ProfilerSelfHealth
     private string[] _matched = Array.Empty<string>();
     private string[] _skipped = Array.Empty<string>();
     private int _onCount;
+    private int _origExcludedCount;
     private int _modCallCount;
     private string? _degradedReason;
     private double _harvestUsEma;
@@ -107,6 +109,7 @@ public sealed class ProfilerSelfHealth
         IReadOnlyList<string> skipped,
         int onDetours,
         int modCalls,
+        int origSitesExcluded = 0,
         string? degradedReason = null)
     {
         _installDurationMs = (Stopwatch.GetTimestamp() - _installStartTs) * 1000.0 / Stopwatch.Frequency;
@@ -118,6 +121,7 @@ public sealed class ProfilerSelfHealth
         _matched = matched is string[] ma ? ma : new List<string>(matched).ToArray();
         _skipped = skipped is string[] sa ? sa : new List<string>(skipped).ToArray();
         _onCount = onDetours;
+        _origExcludedCount = origSitesExcluded;
         _modCallCount = modCalls;
         _degradedReason = degradedReason;
     }
@@ -190,6 +194,7 @@ public sealed class ProfilerSelfHealth
             MatchedLoaders: _matched,
             SkippedLoaders: _skipped,
             OnDetourCount: _onCount,
+            OrigSitesExcludedCount: _origExcludedCount,
             ModCallCount: _modCallCount,
             ActiveLazyHookCount: HookTable.ActiveHookCount,
             InstallRamDeltaMb: Math.Round(_installDeltaMb, 2),

@@ -99,27 +99,26 @@ public static class LoaderIlRewriter
         return false;
     }
 
-    private static bool IsDelegateType(TypeReference typeRef)
+    /// <summary>
+    /// Fast, allocation-free delegate check by type name only.
+    /// NEVER calls <c>typeRef.Resolve()</c>: resolving external mod/tML assemblies inside
+    /// MonoMod ILContexts re-parses multi-megabyte Cecil metadata graphs (+3 GB RAM &amp; 20s load)
+    /// and throws AssemblyResolutionException for in-memory mod assemblies.
+    /// </summary>
+    public static bool IsDelegateType(TypeReference typeRef)
     {
-        string fn = typeRef.FullName;
-        if (fn.StartsWith("System.Action", StringComparison.Ordinal) ||
-            fn.StartsWith("System.Func", StringComparison.Ordinal) ||
-            fn.Contains("/Delegate", StringComparison.Ordinal) ||
-            fn.Contains("Delegate", StringComparison.Ordinal))
+        string name = typeRef.Name;
+        if (name.StartsWith("orig_", StringComparison.Ordinal) ||
+            name.StartsWith("hook_", StringComparison.Ordinal))
         {
             return true;
         }
 
-        try
-        {
-            TypeDefinition? td = typeRef.Resolve();
-            string? baseName = td?.BaseType?.FullName;
-            return baseName is "System.MulticastDelegate" or "System.Delegate";
-        }
-        catch
-        {
-            return false;
-        }
+        string fn = typeRef.FullName;
+        return fn.StartsWith("System.Action", StringComparison.Ordinal) ||
+               fn.StartsWith("System.Func", StringComparison.Ordinal) ||
+               fn.Contains("/Delegate", StringComparison.Ordinal) ||
+               fn.Contains("Delegate", StringComparison.Ordinal);
     }
 
     /// <summary>
@@ -315,14 +314,17 @@ public static class LoaderIlRewriter
             int origSites = 0;
             if (excludeOrigDelegate && method.Parameters.Count > 0 && IsDelegateType(method.Parameters[0].ParameterType))
             {
-                string origTypeName = method.Parameters[0].ParameterType.FullName;
+                TypeReference origParamType = method.Parameters[0].ParameterType;
+                string origTypeName = origParamType.FullName;
+                string origShortName = origParamType.Name;
                 var origCalls = new List<Instruction>();
                 foreach (Instruction ins in body.Instructions)
                 {
                     if ((ins.OpCode == OpCodes.Callvirt || ins.OpCode == OpCodes.Call) &&
                         ins.Operand is MethodReference mr &&
                         mr.Name == "Invoke" &&
-                        mr.DeclaringType.FullName == origTypeName)
+                        (string.Equals(mr.DeclaringType.FullName, origTypeName, StringComparison.Ordinal) ||
+                         string.Equals(mr.DeclaringType.Name, origShortName, StringComparison.Ordinal)))
                     {
                         origCalls.Add(ins);
                     }

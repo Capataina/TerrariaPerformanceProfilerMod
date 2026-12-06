@@ -63,6 +63,7 @@ public sealed class ProfilerSystem : ModSystem
                 skipped,
                 VanillaDetourHooks.OnDetourCount,
                 VanillaDetourHooks.ModCallCount,
+                VanillaDetourHooks.OrigSitesExcludedCount,
                 degradedReason: matched.Count == 0 ? "No central *Loader hooks matched this tModLoader build." : null);
 
             _context.Initialize();
@@ -73,7 +74,7 @@ public sealed class ProfilerSystem : ModSystem
 
             SelfHealthSnapshot snap = SelfHealth.Snapshot(Memory.Snapshot().WorkingSetMb);
             Mod.Logger.Info(
-                $"[PerformanceProfiler] Armed {snap.MatchedLoaderCount} *Loader hooks (+{snap.OnDetourCount} On.*, +{snap.ModCallCount} Mod.Call; {snap.SkippedLoaderCount} skipped) " +
+                $"[PerformanceProfiler] Armed {snap.MatchedLoaderCount} *Loader hooks (+{snap.OnDetourCount} On.* [{snap.OrigSitesExcludedCount} orig() excluded], +{snap.ModCallCount} Mod.Call; {snap.SkippedLoaderCount} skipped) " +
                 $"in {snap.InstallDurationMs:0.0} ms, +{snap.InstallRamDeltaMb:0.0} MB managed heap (~{nsPerProbe:0.0} ns/probe).");
         }
         catch (Exception ex)
@@ -175,11 +176,18 @@ public sealed class ProfilerSystem : ModSystem
             out double harvestUs,
             out long probeCalls);
 
-        int newlyPaused = Governor.EvaluateTick(
-            Collector.LastTickHookCalls,
-            Collector.LastTickLoaderSlotCalls,
-            probeCalls,
-            SelfHealth.MeasuredNsPerProbe);
+        // Never run the frequency governor on paused/alt-tab/hitch ticks (>100ms) where multiple draw frames
+        // accumulated before Update resumed — prevents false auto-pausing of normal 1-per-frame hooks.
+        int newlyPaused = 0;
+        if (!frame.IsPausedOrSuspended && !Collector.IsPausedUnfocused && frame.RealFrameMs <= 100.0)
+        {
+            newlyPaused = Governor.EvaluateTick(
+                Collector.LastTickHookCalls,
+                Collector.LastTickLoaderSlotCalls,
+                probeCalls,
+                SelfHealth.MeasuredNsPerProbe,
+                frameScale: Math.Max(1.0, frame.RealFrameMs / 16.667));
+        }
 
         AutoPausedHookInfo[]? pausedSnap = newlyPaused > 0 ? Governor.SnapshotPaused() : null;
         if (newlyPaused > 0 && pausedSnap is not null)

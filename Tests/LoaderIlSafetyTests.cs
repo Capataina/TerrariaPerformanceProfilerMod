@@ -296,6 +296,40 @@ public sealed class LoaderIlSafetyTests
         Assert.Equal(3, gov.SnapshotPaused().Length);
     }
 
+    [Fact]
+    public void IsDelegateType_MatchesOrigDelegatesFromUnresolvableAssemblies_WithoutCallingResolve()
+    {
+        using var asm = AssemblyDefinition.CreateAssembly(
+            new AssemblyNameDefinition("UnresolvableHost", new Version(1, 0)),
+            "UnresolvableHost", ModuleKind.Dll);
+        ModuleDefinition mod = asm.MainModule;
+
+        // Reference a completely non-existent mod assembly — calling Resolve() would throw AssemblyResolutionException!
+        var fakeScope = new AssemblyNameReference("NonExistentModAsm", new Version(1, 0, 0, 0));
+        var onMainRef = new TypeReference("Terraria", "On_Main", mod, fakeScope);
+        var origDoDrawRef = new TypeReference("", "orig_DoDraw", mod, fakeScope) { DeclaringType = onMainRef };
+
+        Assert.True(LoaderIlRewriter.IsDelegateType(origDoDrawRef));
+
+        // Verify RewriteFixedMethod wraps callvirt orig_DoDraw::Invoke cleanly with 0 exceptions.
+        var hostType = new TypeDefinition("TestNs", "ModHookHost", TypeAttributes.Public | TypeAttributes.Class, mod.TypeSystem.Object);
+        mod.Types.Add(hostType);
+        var detour = new MethodDefinition("On_Main_DoDraw", MethodAttributes.Public | MethodAttributes.Static, mod.TypeSystem.Void);
+        detour.Parameters.Add(new ParameterDefinition("orig", ParameterAttributes.None, origDoDrawRef));
+        hostType.Methods.Add(detour);
+
+        var invokeRef = new MethodReference("Invoke", mod.TypeSystem.Void, origDoDrawRef) { HasThis = true };
+        ILProcessor il = detour.Body.GetILProcessor();
+        il.Append(il.Create(OpCodes.Ldarg_0));
+        il.Append(il.Create(OpCodes.Callvirt, invokeRef));
+        il.Append(il.Create(OpCodes.Ret));
+
+        RewriteResult res = LoaderIlRewriter.RewriteFixedMethod(detour, 0, 0, (int)HookCategory.VanillaDetours, excludeOrigDelegate: true);
+        Assert.Null(res.Error);
+        Assert.Equal(2, res.SitesInstrumented); // 1 outer + 1 orig_DoDraw::Invoke
+        Assert.True(LoaderIlRewriter.TryComputeStackDepths(detour, out _, out _));
+    }
+
     private static void BusyWaitMs(double ms)
     {
         long target = System.Diagnostics.Stopwatch.GetTimestamp() + (long)(ms * System.Diagnostics.Stopwatch.Frequency / 1000.0);
