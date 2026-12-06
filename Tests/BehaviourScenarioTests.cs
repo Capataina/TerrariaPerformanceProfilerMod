@@ -60,8 +60,10 @@ public sealed class BehaviourScenarioTests
         InsightDto? unused = findings.FirstOrDefault(f => f.Id == "unused-UnusedContent");
         Assert.NotNull(unused);
         Assert.Equal("red", unused!.Severity);
-        Assert.Contains("0 interactions across 2 runs", unused.Headline);
-        Assert.Contains("FPS if removed", unused.Summary);
+        Assert.Contains("Disable UnusedContent", unused.Headline);
+        Assert.Contains("across 2 runs", unused.Summary);
+        Assert.False(string.IsNullOrWhiteSpace(unused.Action));
+        Assert.All(findings, f => Assert.False(string.IsNullOrWhiteSpace(f.Action)));
 
         Assert.DoesNotContain(findings, f => f.ModName == "RecipeBrowser");
         Assert.DoesNotContain(findings, f => f.Id == "unused-ActiveMod");

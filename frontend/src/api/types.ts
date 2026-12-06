@@ -96,6 +96,7 @@ export interface InsightItem {
   headline: string;
   summary: string;
   evidence: string;
+  action?: string;
 }
 
 export interface OverviewResponse {

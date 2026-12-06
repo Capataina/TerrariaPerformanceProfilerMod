@@ -153,7 +153,8 @@ public sealed record InsightDto(
     string? ModName,
     string Headline,
     string Summary,
-    string Evidence);
+    string Evidence,
+    string Action = "");
 
 public sealed record SessionListItemDto(
     string SessionId,

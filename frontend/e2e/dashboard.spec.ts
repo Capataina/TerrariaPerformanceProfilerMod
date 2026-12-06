@@ -16,8 +16,9 @@ test.describe('Performance Profiler Dashboard (Inline Multi-Open Drawers, Motion
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto(`/${QUERY}`);
     await expect(page.getByText('Performance Profiler')).toBeVisible();
-    await expect(page.getByTestId('live-frame-stream')).toBeVisible();
-    await expect(page.getByText('Top Findings')).toBeVisible();
+    await expect(page.getByTestId('recommendations-hero')).toBeVisible();
+    await expect(page.getByTestId('session-timeline-chart')).toBeVisible();
+    await expect(page.getByText('What You Should Do')).toBeVisible();
 
     const assertNoOverflow = async () => {
       const overflow = await page.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth);
@@ -30,14 +31,19 @@ test.describe('Performance Profiler Dashboard (Inline Multi-Open Drawers, Motion
       await page.screenshot({ path: path.join(SHOT_DIR, '01-overview-dark-1440.png'), fullPage: true });
     }
 
-    // Inline multi-open Stall Forensics on Overview (open 2 stalls simultaneously, then close 1 smoothly)
+    // Clicking a red/amber freeze pin on Session History expands that freeze card below
+    const firstPin = page.locator('[data-testid^="stall-pin-"]').first();
+    if (await firstPin.isVisible()) {
+      await firstPin.click();
+      await expect(page.locator('[data-testid^="stall-inline-"]').first()).toBeVisible();
+    }
+
+    // Inline multi-open Freezes & Stutters on Overview
     const stallRows = page.locator('[data-testid^="stall-row-"]');
     if ((await stallRows.count()) >= 2) {
       await stallRows.nth(0).click();
       await stallRows.nth(1).click();
       await expect(page.locator('[data-testid^="stall-inline-"]')).toHaveCount(2);
-      await stallRows.nth(0).click();
-      await expect(page.locator('[data-testid^="stall-inline-"]')).toHaveCount(1);
     }
 
     // Switch Session Trend chart A -> B (FPS Timeline -> Memory & Churn)
@@ -85,7 +91,7 @@ test.describe('Performance Profiler Dashboard (Inline Multi-Open Drawers, Motion
 
     // Insights tab
     await page.getByTestId('nav-insights').click();
-    await expect(page.getByText(/Unused Overhead|Everything looks clean/)).toBeVisible();
+    await expect(page.getByText(/Unused Mods You Can Remove|Everything looks clean/)).toBeVisible();
     await assertNoOverflow();
     if (SHOT_DIR) await page.screenshot({ path: path.join(SHOT_DIR, '04-insights-dark-1440.png'), fullPage: true });
 

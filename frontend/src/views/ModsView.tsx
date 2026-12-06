@@ -1,9 +1,8 @@
 import { useMemo, useState } from 'react';
 import { ChevronRight, ChevronsUp, Link2, Search } from 'lucide-react';
 import type { ModsResponse } from '../api/types';
-import { Badge, statusTagTone } from '../components/Badge';
+import { Badge, playerStatusLabel, statusTagTone } from '../components/Badge';
 import { Collapsible } from '../components/Collapsible';
-import { PhaseBar } from '../components/PhaseBar';
 import { SlidingTabs } from '../components/SlidingTabs';
 import { ModInlinePanel } from '../panels/ModInlinePanel';
 
@@ -52,9 +51,9 @@ export function ModsView({
   const filterOptions = useMemo(
     () => [
       { key: 'all' as const, label: `All (${mods.length})` },
-      { key: 'unused' as const, label: `Unused (${counts.unused})` },
-      { key: 'heavy' as const, label: `Heavy (${counts.heavy})` },
-      { key: 'utility' as const, label: `Utility (${counts.utility})` },
+      { key: 'unused' as const, label: `Safe to Remove (${counts.unused})` },
+      { key: 'heavy' as const, label: `High Lag (${counts.heavy})` },
+      { key: 'utility' as const, label: `QoL Helpers (${counts.utility})` },
     ],
     [mods.length, counts.unused, counts.heavy, counts.utility],
   );
@@ -128,10 +127,10 @@ export function ModsView({
             aria-label="Sort mods"
             className="rounded-lg border border-stone-200 bg-white px-2.5 py-1.5 text-xs text-stone-700 dark:border-stone-800 dark:bg-stone-900 dark:text-stone-300"
           >
-            <option value="cpu">Sort: CPU ms</option>
-            <option value="allocs">Sort: Allocs/s</option>
-            <option value="ram">Sort: RAM MB</option>
-            <option value="usage">Sort: Usage</option>
+            <option value="cpu">Sort: Lag impact</option>
+            <option value="allocs">Sort: Memory churn</option>
+            <option value="ram">Sort: RAM used</option>
+            <option value="usage">Sort: Times used</option>
           </select>
         </div>
       </div>
@@ -140,22 +139,27 @@ export function ModsView({
       <section className="overflow-hidden rounded-xl border border-stone-200 bg-white dark:border-stone-800 dark:bg-stone-900/70">
         <div className="overflow-x-auto" data-testid="mods-table-scroll">
           {/* Sticky Column Header */}
-          <div className="sticky top-0 z-10 grid min-w-[780px] grid-cols-[24px_minmax(190px,1.5fr)_minmax(130px,1fr)_88px_92px_84px_minmax(130px,0.9fr)_76px] items-center gap-3 border-b border-stone-200 bg-stone-50 px-4 py-2.5 text-[11px] font-medium uppercase tracking-wider text-stone-500 dark:border-stone-800 dark:bg-stone-900 dark:text-stone-400">
+          <div className="sticky top-0 z-10 grid min-w-[780px] grid-cols-[24px_minmax(190px,1.5fr)_minmax(130px,1fr)_88px_92px_84px_minmax(130px,0.9fr)_104px] items-center gap-3 border-b border-stone-200 bg-stone-50 px-4 py-2.5 text-[11px] font-medium uppercase tracking-wider text-stone-500 dark:border-stone-800 dark:bg-stone-900 dark:text-stone-400">
             <span />
             <span>Mod</span>
-            <span>
-              CPU (<span className="text-blue-500">Update</span> / <span className="text-purple-500">Draw</span>)
-            </span>
-            <span className="text-right">Avg ms</span>
-            <span className="text-right">Allocs/s</span>
-            <span className="text-right">tML RAM</span>
-            <span>Usage (Runs)</span>
-            <span className="text-right">Tag</span>
+            <span>Lag Impact</span>
+            <span className="text-right">Time/Frame</span>
+            <span className="text-right">RAM Churn</span>
+            <span className="text-right">RAM Used</span>
+            <span>Used In-Game</span>
+            <span className="text-right">Status</span>
           </div>
 
           <div className="min-w-[780px] divide-y divide-stone-100 dark:divide-stone-800/70">
             {visibleRows.map((m) => {
               const open = expandedMods.has(m.name);
+              const pct = Math.max(4, Math.min(100, (m.avgMs / maxMs) * 100));
+              const impactBarColor =
+                m.statusTag === 'Drop?' || m.avgMs >= 3.0
+                  ? 'bg-red-500'
+                  : m.avgMs >= 1.2 || m.statusTag === 'Heavy'
+                    ? 'bg-amber-500'
+                    : 'bg-emerald-500/80';
               return (
                 <div key={m.name}>
                   <button
@@ -163,7 +167,7 @@ export function ModsView({
                     onClick={() => onToggleMod(m.name)}
                     aria-expanded={open}
                     data-testid={`mod-row-${m.name}`}
-                    className={`row-interactive grid w-full cursor-pointer grid-cols-[24px_minmax(190px,1.5fr)_minmax(130px,1fr)_88px_92px_84px_minmax(130px,0.9fr)_76px] items-center gap-3 px-4 py-2.5 text-left text-xs ${
+                    className={`row-interactive grid w-full cursor-pointer grid-cols-[24px_minmax(190px,1.5fr)_minmax(130px,1fr)_88px_92px_84px_minmax(130px,0.9fr)_104px] items-center gap-3 px-4 py-2.5 text-left text-xs ${
                       open ? 'bg-stone-50/90 dark:bg-stone-800/40' : ''
                     }`}
                   >
@@ -178,11 +182,14 @@ export function ModsView({
                         {m.name} · v{m.version}
                       </div>
                     </div>
-                    <div>
-                      <PhaseBar updateMs={m.updateMs} drawMs={m.drawMs} maxMs={maxMs} />
+                    <div className="flex items-center gap-2">
+                      <div className="h-2 flex-1 overflow-hidden rounded-full bg-stone-200 dark:bg-stone-800">
+                        <div className={`bar-grow h-full rounded-full ${impactBarColor}`} style={{ width: `${pct.toFixed(0)}%` }} />
+                      </div>
+                      <span className="num w-8 text-right text-[11px] text-stone-400">{m.sharePct.toFixed(0)}%</span>
                     </div>
                     <div className="num text-right font-medium text-stone-900 dark:text-stone-100">
-                      {m.avgMs.toFixed(2)} ms
+                      {m.avgMs.toFixed(1)} ms
                     </div>
                     <div className="num text-right text-stone-600 dark:text-stone-300">
                       {m.allocKbPerSec.toFixed(0)} KB/s
@@ -192,17 +199,17 @@ export function ModsView({
                     </div>
                     <div className="truncate text-stone-600 dark:text-stone-300">
                       {m.archetype === 'Utility' ? (
-                        <span className="text-blue-600 dark:text-blue-400">QoL / Utility</span>
+                        <span className="text-stone-500 dark:text-stone-400">Always-on QoL</span>
                       ) : m.lifetimeInteractions === 0 ? (
-                        <span className="text-red-600 dark:text-red-400">Unused (0 · {m.lifetimeRuns}r)</span>
+                        <span className="font-medium text-red-600 dark:text-red-400">Never used ({m.lifetimeRuns}r)</span>
                       ) : (
                         <span className="num">
-                          {m.lifetimeInteractions.toLocaleString()} ({m.lifetimeRuns}r)
+                          {m.lifetimeInteractions.toLocaleString()}× ({m.lifetimeRuns}r)
                         </span>
                       )}
                     </div>
                     <div className="text-right">
-                      <Badge tone={statusTagTone(m.statusTag)}>{m.statusTag}</Badge>
+                      <Badge tone={statusTagTone(m.statusTag)}>{playerStatusLabel(m.statusTag)}</Badge>
                     </div>
                   </button>
 

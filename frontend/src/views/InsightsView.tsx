@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { ChevronRight, Sparkles } from 'lucide-react';
+import { ChevronRight, Sparkles, Wrench } from 'lucide-react';
 import type { InsightItem, InsightsResponse } from '../api/types';
 import { Badge, severityTone } from '../components/Badge';
 import { Collapsible } from '../components/Collapsible';
@@ -18,9 +18,9 @@ interface InsightsViewProps {
 type CategoryKey = 'all' | 'UnusedOverhead' | 'Interactions' | 'LagAndMemory';
 
 const GROUPS = [
-  { key: 'UnusedOverhead', label: 'Unused Overhead & Removal Candidates' },
-  { key: 'Interactions', label: 'Mod Interactions & Regressions' },
-  { key: 'LagAndMemory', label: 'Lag Spikes, GC & Memory' },
+  { key: 'UnusedOverhead', label: 'Unused Mods You Can Remove' },
+  { key: 'Interactions', label: 'Mods Clashing Together & Recent Drops' },
+  { key: 'LagAndMemory', label: 'Lag Spikes, Freezes & Memory' },
 ] as const;
 
 export function InsightsView({
@@ -167,50 +167,63 @@ function InsightCard({
     <article
       className={`overflow-hidden rounded-xl border border-stone-200 border-l-[3px] bg-white dark:border-stone-800 dark:bg-stone-900/70 ${accent}`}
     >
-      <div className="flex flex-wrap items-start justify-between gap-3 p-4">
-        <div className="min-w-0 space-y-1">
-          <div className="flex flex-wrap items-center gap-2">
-            <Badge tone={severityTone(item.severity)}>{item.confidence} confidence</Badge>
-            <h3 className="text-sm font-semibold text-stone-900 dark:text-stone-100">{item.headline}</h3>
+      <div className="space-y-3 p-4">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div className="min-w-0 space-y-1">
+            <div className="flex flex-wrap items-center gap-2">
+              <Badge tone={severityTone(item.severity)}>
+                {item.severity === 'red' ? 'High Impact' : item.severity === 'orange' ? 'Recommended' : 'Worth Checking'}
+              </Badge>
+              <h3 className="text-sm font-semibold text-stone-900 dark:text-stone-100">{item.headline}</h3>
+            </div>
+            <p className="text-xs text-stone-600 dark:text-stone-400">{item.summary}</p>
           </div>
-          <p className="text-xs text-stone-600 dark:text-stone-400">{item.summary}</p>
+
+          <div className="flex shrink-0 items-center gap-2">
+            {item.id.startsWith('regression-') && (
+              <button
+                type="button"
+                onClick={onGoToSessions}
+                className="btn-press cursor-pointer rounded-md border border-stone-200 px-2.5 py-1 text-xs font-medium text-stone-700 hover:bg-stone-100 dark:border-stone-700 dark:text-stone-300 dark:hover:bg-stone-800"
+              >
+                Compare runs →
+              </button>
+            )}
+            {item.modName && (
+              <button
+                type="button"
+                onClick={onToggleMod}
+                aria-expanded={modOpen}
+                className={`btn-press inline-flex cursor-pointer items-center gap-1 rounded-md border px-2.5 py-1 text-xs font-medium ${
+                  modOpen
+                    ? 'border-stone-900 bg-stone-900 text-stone-50 dark:border-stone-100 dark:bg-stone-100 dark:text-stone-950'
+                    : 'border-stone-200 text-stone-700 hover:bg-stone-100 dark:border-stone-700 dark:text-stone-300 dark:hover:bg-stone-800'
+                }`}
+              >
+                <ChevronRight className={`chevron-rot h-3 w-3 ${modOpen ? 'rotate-90' : ''}`} />
+                {modOpen ? 'Hide mod' : 'Inspect mod'}
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={onToggleEvidence}
+              aria-expanded={evidenceOpen}
+              className="btn-press inline-flex cursor-pointer items-center gap-1 rounded-md px-2 py-1 text-xs text-stone-500 hover:bg-stone-100 hover:text-stone-800 dark:text-stone-400 dark:hover:bg-stone-800 dark:hover:text-stone-200"
+            >
+              <ChevronRight className={`chevron-rot h-3.5 w-3.5 ${evidenceOpen ? 'rotate-90' : ''}`} />
+              Proof
+            </button>
+          </div>
         </div>
 
-        <div className="flex shrink-0 items-center gap-2">
-          {item.id.startsWith('regression-') && (
-            <button
-              type="button"
-              onClick={onGoToSessions}
-              className="btn-press cursor-pointer rounded-md border border-stone-200 px-2.5 py-1 text-xs font-medium text-stone-700 hover:bg-stone-100 dark:border-stone-700 dark:text-stone-300 dark:hover:bg-stone-800"
-            >
-              Open diff →
-            </button>
-          )}
-          {item.modName && (
-            <button
-              type="button"
-              onClick={onToggleMod}
-              aria-expanded={modOpen}
-              className={`btn-press inline-flex cursor-pointer items-center gap-1 rounded-md border px-2.5 py-1 text-xs font-medium ${
-                modOpen
-                  ? 'border-stone-900 bg-stone-900 text-stone-50 dark:border-stone-100 dark:bg-stone-100 dark:text-stone-950'
-                  : 'border-stone-200 text-stone-700 hover:bg-stone-100 dark:border-stone-700 dark:text-stone-300 dark:hover:bg-stone-800'
-              }`}
-            >
-              <ChevronRight className={`chevron-rot h-3 w-3 ${modOpen ? 'rotate-90' : ''}`} />
-              {modOpen ? 'Hide mod' : 'Inspect mod'}
-            </button>
-          )}
-          <button
-            type="button"
-            onClick={onToggleEvidence}
-            aria-expanded={evidenceOpen}
-            className="btn-press inline-flex cursor-pointer items-center gap-1 rounded-md px-2 py-1 text-xs text-stone-500 hover:bg-stone-100 hover:text-stone-800 dark:text-stone-400 dark:hover:bg-stone-800 dark:hover:text-stone-200"
-          >
-            <ChevronRight className={`chevron-rot h-3.5 w-3.5 ${evidenceOpen ? 'rotate-90' : ''}`} />
-            Evidence
-          </button>
-        </div>
+        {item.action && (
+          <div className="flex items-center gap-2 rounded-lg border border-stone-200/80 bg-stone-50/80 px-3 py-2 text-xs text-stone-800 dark:border-stone-800 dark:bg-stone-950/50 dark:text-stone-200">
+            <Wrench className="h-3.5 w-3.5 shrink-0 text-emerald-600 dark:text-emerald-400" />
+            <span>
+              <strong className="font-semibold text-stone-900 dark:text-stone-100">Do this:</strong> {item.action}
+            </span>
+          </div>
+        )}
       </div>
 
       <Collapsible open={evidenceOpen}>

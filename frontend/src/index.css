@@ -21,34 +21,25 @@
   }
 }
 
-/* Smooth GPU-friendly inline accordion (animates BOTH open AND close + multi-open). */
-.collapsible-grid {
-  display: grid;
-  grid-template-rows: 0fr;
-  transition: grid-template-rows 220ms var(--ease-morph);
-}
-
-.collapsible-grid[data-open="true"] {
-  grid-template-rows: 1fr;
-}
-
-.collapsible-clip {
+/* Smooth bidirectional inline accordion (exact pixel height + opacity + translateY). */
+.collapsible-shell {
   overflow: hidden;
-  min-height: 0;
+  transition: height 260ms var(--ease-out-quint);
+  will-change: height;
 }
 
 .collapsible-inner {
   opacity: 0;
-  transform: translateY(-4px) scale(0.992);
+  transform: translateY(-6px);
   transform-origin: top center;
   transition:
-    opacity 180ms var(--ease-out-quint),
-    transform 220ms var(--ease-out-quint);
+    opacity 200ms var(--ease-out-quint),
+    transform 260ms var(--ease-out-quint);
 }
 
-.collapsible-grid[data-open="true"] > .collapsible-clip > .collapsible-inner {
+.collapsible-shell[data-open="true"] > .collapsible-inner {
   opacity: 1;
-  transform: translateY(0) scale(1);
+  transform: translateY(0);
 }
 
 /* Shared-layout sliding pill indicator for A -> B tab/filter transitions. */
@@ -111,7 +102,7 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .collapsible-grid,
+  .collapsible-shell,
   .collapsible-inner,
   .sliding-pill,
   .btn-press,

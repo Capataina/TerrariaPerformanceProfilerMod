@@ -64,15 +64,19 @@ public static class InsightsEngine
             {
                 if (mod.AvgMs >= 1.5 && mod.SharePct >= 15.0)
                 {
+                    string action = mod.DrawMs > mod.UpdateMs
+                        ? $"Open {mod.Name}'s Mod Config and turn down visual effects, blur, or HUD overlays."
+                        : $"Open {mod.Name}'s Mod Config and check for background scan or auto-feature toggles.";
                     findings.Add(new InsightDto(
                         Id: $"heavy-utility-{mod.Name}",
                         Category: "UnusedOverhead",
                         Severity: "amber",
                         Confidence: "medium",
                         ModName: mod.Name,
-                        Headline: $"{mod.Name}: {mod.AvgMs:0.00} ms/t utility overhead",
-                        Summary: $"Utility/QoL mod using {mod.SharePct:0.0}% of total mod CPU ({mod.UpdateMs:0.00} ms update, {mod.DrawMs:0.00} ms draw).",
-                        Evidence: $"Archetype=Utility (not flagged unused); avg={mod.AvgMs:0.00} ms/t, alloc={mod.AllocKbPerSec:0} KB/s."));
+                        Headline: $"{mod.Name} is taking {mod.SharePct:0}% of your mod load ({mod.AvgMs:0.0} ms)",
+                        Summary: $"Helper/QoL mod using {mod.UpdateMs:0.0} ms on gameplay and {mod.DrawMs:0.0} ms on graphics every frame.",
+                        Evidence: $"Archetype=Utility (protected from Unused flag); avg={mod.AvgMs:0.00} ms/t, alloc={mod.AllocKbPerSec:0} KB/s.",
+                        Action: action));
                 }
                 continue;
             }
@@ -106,8 +110,7 @@ public static class InsightsEngine
 
             double estFpsGain = EstimateFpsGain(current.Summary.AvgFrameMs, lifetimeAvgMs);
             string hoursText = totalSeconds >= 3600 ? $"{totalSeconds / 3600.0:0.0}h" : $"{totalSeconds / 60}m";
-            string topHook = mod.TopHooks.Count > 0 ? $"Top hook: {mod.TopHooks[0].Name}" : "Always-on background hooks";
-            string gainText = estFpsGain >= 0.5 ? $" · est. +{estFpsGain:0.0} FPS if removed" : "";
+            string gainText = estFpsGain >= 0.5 ? $" (+{estFpsGain:0.0} FPS)" : "";
 
             findings.Add(new InsightDto(
                 Id: $"unused-{mod.Name}",
@@ -115,9 +118,10 @@ public static class InsightsEngine
                 Severity: multiRunConfirmed && lifetimeAvgMs >= 0.8 ? "red" : "orange",
                 Confidence: multiRunConfirmed ? "high" : "medium",
                 ModName: mod.Name,
-                Headline: $"{mod.Name}: {lifetimeAvgMs:0.00} ms/t · 0 interactions across {runsSeen} {(runsSeen == 1 ? "run" : "runs")} ({hoursText})",
-                Summary: $"{topHook}{gainText}. Safe removal candidate if you aren't using its content.",
-                Evidence: $"Archetype=Content ({mod.RosterTotal} registered entries); 0 items/NPCs/biomes/bosses touched across {runsSeen} runs ({totalSeconds}s); avg={lifetimeAvgMs:0.00} ms/t."));
+                Headline: $"Disable {mod.Name} to save {lifetimeAvgMs:0.0} ms/frame{gainText}",
+                Summary: $"You haven't used any of its items, bosses, or biomes across {runsSeen} {(runsSeen == 1 ? "run" : "runs")} ({hoursText}), yet it still runs in the background.",
+                Evidence: $"Archetype=Content ({mod.RosterTotal} registered entries); 0 items/NPCs/biomes/bosses touched across {runsSeen} runs ({totalSeconds}s); avg={lifetimeAvgMs:0.00} ms/t.",
+                Action: $"Turn off {mod.Name} in tModLoader → Workshop → Manage Mods if you aren't using its content."));
         }
     }
 
@@ -142,7 +146,8 @@ public static class InsightsEngine
                 ModName: inter.ModA,
                 Headline: headline,
                 Summary: inter.Detail,
-                Evidence: $"Kind={inter.Kind}; pair=({inter.ModA}, {inter.ModB}); strength={inter.Strength:0.00}; samples={inter.Count}."));
+                Evidence: $"Kind={inter.Kind}; pair=({inter.ModA}, {inter.ModB}); strength={inter.Strength:0.00}; samples={inter.Count}.",
+                Action: $"Check {inter.ModA} and {inter.ModB}'s configs for overlapping features, or test disabling one to see if the spikes stop."));
         }
     }
 
@@ -179,9 +184,10 @@ public static class InsightsEngine
             Severity: diff.FpsDeltaPct <= -20.0 ? "red" : "orange",
             Confidence: "high",
             ModName: diff.Changes.FirstOrDefault()?.Name,
-            Headline: $"Modlist change cut median FPS {diff.FpsA:0} → {diff.FpsB:0} ({diff.FpsDeltaPct:0.0}%)",
+            Headline: $"Recent mod changes dropped FPS {diff.FpsA:0} → {diff.FpsB:0} ({diff.FpsDeltaPct:0}%)",
             Summary: $"Changes since previous session: {diffSummary}. Frame time rose {diff.FrameMsA:0.0} → {diff.FrameMsB:0.0} ms.",
-            Evidence: $"Prev={prev.SessionId} ({prev.ModCount} mods); Cur={current.SessionId} ({current.ModCount} mods); Δframe={diff.FrameMsDeltaPct:+0.0;-0.0}%."));
+            Evidence: $"Prev={prev.SessionId} ({prev.ModCount} mods); Cur={current.SessionId} ({current.ModCount} mods); Δframe={diff.FrameMsDeltaPct:+0.0;-0.0}%.",
+            Action: "Open the Sessions tab and compare your last two runs to pinpoint which added or updated mod caused the drop."));
     }
 
     // 4. Peak Spike Culprit
@@ -204,8 +210,9 @@ public static class InsightsEngine
             Confidence: top.SpikeCount >= 6 ? "high" : "medium",
             ModName: top.Name,
             Headline: $"{top.Name} caused {top.SpikeCount} of {current.Summary.SpikeCount} lag spikes ({share:0}%)",
-            Summary: $"Repeatedly led the worst frame-time spikes this run (avg {top.AvgMs:0.00} ms/t, boss avg {top.BossAvgMs:0.00} ms/t).",
-            Evidence: $"SpikeAttribution={top.SpikeCount}/{current.Summary.SpikeCount} ({share:0.0}%); spikes > max(50ms, 2.5x baseline)."));
+            Summary: $"Repeatedly led your worst lag spikes this run (avg {top.AvgMs:0.0} ms/frame, boss fights {top.BossAvgMs:0.0} ms).",
+            Evidence: $"SpikeAttribution={top.SpikeCount}/{current.Summary.SpikeCount} ({share:0.0}%); spikes > max(50ms, 2.5x baseline).",
+            Action: $"Open {top.Name}'s Mod Config and turn down heavy visual, AI, or spawning options."));
     }
 
     // 5. GC Pause Culprit
@@ -227,9 +234,10 @@ public static class InsightsEngine
             Severity: worstMs >= 250.0 ? "red" : "orange",
             Confidence: byMod.Count() >= 2 ? "high" : "medium",
             ModName: byMod.Key,
-            Headline: $"{byMod.Key} drove {byMod.Count()} GC pause{(byMod.Count() == 1 ? "" : "s")} (worst {worstMs:0} ms)",
-            Summary: $"Top managed memory allocator in the 1-second window before garbage-collection freezes (~{avgKb:0} KB/s burst).",
-            Evidence: $"GCStalls={gcStalls.Count}; top60TickAllocator={byMod.Key}; worstPause={worstMs:0.0} ms."));
+            Headline: $"{byMod.Key} caused {byMod.Count()} memory stutter{(byMod.Count() == 1 ? "" : "s")} (worst {worstMs / 1000.0:0.00}s)",
+            Summary: $"Rapid memory churn from {byMod.Key} forced the game to pause briefly to clean up RAM.",
+            Evidence: $"GCStalls={gcStalls.Count}; top60TickAllocator={byMod.Key}; worstPause={worstMs:0.0} ms; burst~{avgKb:0} KB/s.",
+            Action: $"Check for a {byMod.Key} update, or lower its active search, UI, or particle settings to cut freezes."));
     }
 
     // 6. Allocation Burst
@@ -253,9 +261,10 @@ public static class InsightsEngine
             Severity: top.AllocKbPerSec >= 1500.0 ? "orange" : "amber",
             Confidence: "high",
             ModName: top.Name,
-            Headline: $"{top.Name} is allocating {top.AllocKbPerSec:0} KB/s ({share:0}% of mod churn)",
-            Summary: "High per-frame managed allocation rate triggers frequent garbage-collection stutters over long runs.",
-            Evidence: $"AllocRate={top.AllocKbPerSec:0.0} KB/s vs total={totalAlloc:0.0} KB/s ({share:0.0}%)."));
+            Headline: $"{top.Name} is causing heavy memory churn ({share:0}% of all mods)",
+            Summary: "Creating lots of temporary data every second triggers periodic stutter freezes over longer play sessions.",
+            Evidence: $"AllocRate={top.AllocKbPerSec:0.0} KB/s vs total={totalAlloc:0.0} KB/s ({share:0.0}%).",
+            Action: $"Check {top.Name}'s Mod Config for background scans or visual effects, and restart tModLoader between long runs."));
     }
 
     // 7. Heap Leak Guard (steady positive slope, not a temporary boss spike)
@@ -281,9 +290,10 @@ public static class InsightsEngine
                 Severity: slope >= 100.0 ? "red" : "amber",
                 Confidence: n >= 10 ? "high" : "medium",
                 ModName: null,
-                Headline: $"Memory climbing +{slope:0} MB/hr across this session",
-                Summary: $"Managed heap grew {current.Summary.RamStartMb:0} → {current.Summary.RamEndMb:0} MB without dropping back. Restarting tModLoader reclaims it.",
-                Evidence: $"OLS slope=+{slope:0.0} MB/hr over {n} min; earlyMean={earlyAvg:0} MB, lateMean={lateAvg:0} MB."));
+                Headline: $"Game memory is steadily climbing (+{slope:0} MB/hr)",
+                Summary: $"RAM grew from {current.Summary.RamStartMb:0} MB to {current.Summary.RamEndMb:0} MB without dropping back down.",
+                Evidence: $"OLS slope=+{slope:0.0} MB/hr over {n} min; earlyMean={earlyAvg:0} MB, lateMean={lateAvg:0} MB.",
+                Action: "Save and restart tModLoader after long sessions to reclaim memory and prevent late-game freezes."));
         }
     }
 
@@ -298,15 +308,20 @@ public static class InsightsEngine
         var top3 = current.Mods.Where(m => !m.IsSelf && m.AvgMs > 0.2).OrderByDescending(m => m.AvgMs).Take(3).ToList();
         string culprits = top3.Count > 0 ? string.Join(", ", top3.Select(m => $"{m.Name} ({m.AvgMs:0.0}ms)")) : "vanilla/unattributed work";
 
+        string slowAction = top3.Count > 0
+            ? $"Start by checking {top3[0].Name}'s config settings (or test disabling it), and try lowering Video Settings → Lighting / Wave Quality."
+            : "Lower Terraria's Video Settings (Lighting, Wave Quality, Parallax, or resolution) — most of the load is coming from base graphics.";
+
         findings.Add(new InsightDto(
             Id: "sustained-slowness",
             Category: "LagAndMemory",
             Severity: current.Summary.MedianFps < 45.0 ? "red" : "orange",
             Confidence: "high",
             ModName: top3.FirstOrDefault()?.Name,
-            Headline: $"Game running in slow-motion ({current.Summary.MedianFps:0.0} FPS · {current.Summary.AvgFrameMs:0.0} ms/t)",
-            Summary: $"Exceeding the 16.7 ms 60 FPS frame budget. Heaviest contributors: {culprits}.",
-            Evidence: $"MedianFPS={current.Summary.MedianFps:0.0}; AvgFrame={current.Summary.AvgFrameMs:0.00} ms; VanillaResidual={current.Summary.VanillaResidualMs:0.00} ms."));
+            Headline: $"Game running in slow-motion ({current.Summary.MedianFps:0} FPS — target is 60)",
+            Summary: $"Frames take {current.Summary.AvgFrameMs:0.0} ms instead of 16.7 ms. Biggest culprits: {culprits}.",
+            Evidence: $"MedianFPS={current.Summary.MedianFps:0.0}; AvgFrame={current.Summary.AvgFrameMs:0.00} ms; VanillaResidual={current.Summary.VanillaResidualMs:0.00} ms.",
+            Action: slowAction));
     }
 
     // 9. Draw-Bound Mod
@@ -324,9 +339,10 @@ public static class InsightsEngine
                 Severity: mod.DrawMs >= 2.0 ? "orange" : "info",
                 Confidence: "high",
                 ModName: mod.Name,
-                Headline: $"{mod.Name} is render-bound ({drawShare * 100:0}% in Draw · {mod.DrawMs:0.00} ms/t)",
-                Summary: "Most of this mod's cost happens during screen drawing rather than world simulation (check visual effects / lighting toggles).",
-                Evidence: $"Draw={mod.DrawMs:0.00} ms/t vs Update={mod.UpdateMs:0.00} ms/t ({drawShare * 100:0.0}% draw)."));
+                Headline: $"{mod.Name} is heavy on graphics ({drawShare * 100:0}% visual effects · {mod.DrawMs:0.0} ms)",
+                Summary: "Almost all of this mod's lag comes from screen drawing, shaders, blur, or overlays rather than world simulation.",
+                Evidence: $"Draw={mod.DrawMs:0.00} ms/t vs Update={mod.UpdateMs:0.00} ms/t ({drawShare * 100:0.0}% draw).",
+                Action: $"Open {mod.Name}'s Mod Config and turn down shaders, blur, lighting, or particle effects."));
         }
     }
 

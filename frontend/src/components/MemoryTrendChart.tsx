@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import type { RecentSecond, TimelineMinute } from '../api/types';
 import { formatDuration } from './Badge';
 
@@ -8,9 +8,28 @@ interface MemoryTrendChartProps {
 }
 
 export function MemoryTrendChart({ minutes, recentSeconds }: MemoryTrendChartProps) {
+  const wrapRef = useRef<HTMLDivElement | null>(null);
+  const svgBoxRef = useRef<HTMLDivElement | null>(null);
+  const [svgSize, setSvgSize] = useState({ w: 720, h: 280 });
   const [hoverIdx, setHoverIdx] = useState<number | null>(null);
 
-  const useMinutes = minutes.length >= 3;
+  useLayoutEffect(() => {
+    const el = svgBoxRef.current ?? wrapRef.current;
+    if (!el) return;
+    const measure = () => {
+      const rect = el.getBoundingClientRect();
+      setSvgSize({
+        w: Math.max(320, Math.floor(rect.width)),
+        h: Math.max(220, Math.floor(rect.height)),
+      });
+    };
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+
+  const useMinutes = minutes.length >= 2;
   const points = useMinutes
     ? minutes.map((m) => ({
         label: `min ${m.minute}`,
@@ -25,19 +44,22 @@ export function MemoryTrendChart({ minutes, recentSeconds }: MemoryTrendChartPro
 
   if (points.length === 0) {
     return (
-      <div className="flex h-48 items-center justify-center rounded-lg border border-dashed border-stone-200 text-xs text-stone-500 dark:border-stone-800 dark:text-stone-400">
-        Waiting for managed heap samples...
+      <div
+        ref={wrapRef}
+        className="flex h-60 items-center justify-center rounded-lg border border-dashed border-stone-200 text-xs text-stone-500 dark:border-stone-800 dark:text-stone-400"
+      >
+        Waiting for memory samples...
       </div>
     );
   }
 
-  const w = 1000;
-  const h = 190;
+  const w = svgSize.w;
+  const h = svgSize.h;
   const padL = 48;
   const padR = 14;
-  const padT = 16;
-  const padB = 24;
-  const plotW = w - padL - padR;
+  const padT = 18;
+  const padB = 26;
+  const plotW = Math.max(100, w - padL - padR);
   const plotH = h - padT - padB;
 
   const minRam = Math.min(...points.map((p) => p.ramMb));
@@ -60,24 +82,23 @@ export function MemoryTrendChart({ minutes, recentSeconds }: MemoryTrendChartPro
   const hovered = hoverIdx !== null && hoverIdx < points.length ? points[hoverIdx] : points[points.length - 1];
 
   return (
-    <div className="relative">
-      <div className="mb-2 flex flex-wrap items-center justify-between gap-2 text-xs text-stone-500 dark:text-stone-400">
-        <div className="flex items-center gap-4">
+    <div ref={wrapRef} className="flex h-full flex-col gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-stone-500 dark:text-stone-400">
+        <div className="flex items-center gap-3.5 text-[11px]">
           <span className="inline-flex items-center gap-1.5">
             <span className="h-2 w-2 rounded-full bg-blue-500" />
             Managed Heap (MB)
           </span>
-          <span className="text-[11px] text-stone-400">
-            {useMinutes ? 'Session minute resolution' : 'Live 1s resolution'}
-          </span>
+          <span className="text-stone-400">{useMinutes ? 'Full session' : 'Live 1s'}</span>
         </div>
-        <div className="num text-stone-700 dark:text-stone-200">
-          {hovered.label} · {hovered.ramMb.toFixed(0)} MB
+        <div className="num rounded-md bg-stone-100/90 px-2 py-0.5 text-[11px] text-stone-700 dark:bg-stone-800/80 dark:text-stone-200">
+          {hovered.label} · <strong>{hovered.ramMb.toFixed(0)} MB</strong>
           {hovered.allocKb !== null ? ` · ${hovered.allocKb.toFixed(0)} KB/s churn` : ''}
         </div>
       </div>
 
-      <svg viewBox={`0 0 ${w} ${h}`} className="h-48 w-full select-none overflow-visible">
+      <div ref={svgBoxRef} className="min-h-[240px] flex-1">
+        <svg width={w} height={h} viewBox={`0 0 ${w} ${h}`} className="block h-full w-full select-none overflow-visible">
         {[0, 0.5, 1].map((t) => {
           const val = yMin + t * (yMax - yMin);
           const y = yOf(val);
@@ -91,7 +112,7 @@ export function MemoryTrendChart({ minutes, recentSeconds }: MemoryTrendChartPro
                 className="stroke-stone-200 dark:stroke-stone-800"
                 strokeDasharray={t === 0.5 ? '3 3' : undefined}
               />
-              <text x={padL - 6} y={y + 3} textAnchor="end" className="fill-stone-400 text-[10px] num dark:fill-stone-500">
+              <text x={padL - 7} y={y + 3.5} textAnchor="end" className="num fill-stone-400 text-[10px] dark:fill-stone-500">
                 {val.toFixed(0)}
               </text>
             </g>
@@ -99,7 +120,7 @@ export function MemoryTrendChart({ minutes, recentSeconds }: MemoryTrendChartPro
         })}
 
         {areaPath && <path d={areaPath} className="fill-blue-500/10 dark:fill-blue-500/12" />}
-        <path d={linePath} fill="none" className="stroke-blue-600 dark:stroke-blue-400" strokeWidth="2" />
+        <path d={linePath} fill="none" className="stroke-blue-600 dark:stroke-blue-400" strokeWidth="2.2" strokeLinejoin="round" />
 
         {points.map((p, i) => {
           const x = xOf(i);
@@ -119,7 +140,7 @@ export function MemoryTrendChart({ minutes, recentSeconds }: MemoryTrendChartPro
         })}
 
         {hoverIdx !== null && hoverIdx < points.length && (
-          <g>
+          <g className="pointer-events-none">
             <line
               x1={xOf(hoverIdx)}
               x2={xOf(hoverIdx)}
@@ -128,10 +149,33 @@ export function MemoryTrendChart({ minutes, recentSeconds }: MemoryTrendChartPro
               className="stroke-stone-400 dark:stroke-stone-600"
               strokeDasharray="2 2"
             />
-            <circle cx={xOf(hoverIdx)} cy={yOf(points[hoverIdx].ramMb)} r="4" className="fill-blue-500 stroke-white dark:stroke-stone-950" strokeWidth="1.5" />
+            <circle
+              cx={xOf(hoverIdx)}
+              cy={yOf(points[hoverIdx].ramMb)}
+              r="4"
+              className="fill-blue-500 stroke-white dark:stroke-stone-950"
+              strokeWidth="1.5"
+            />
           </g>
         )}
+
+        {[0, Math.floor((points.length - 1) / 2), points.length - 1].map((idx, i) => {
+          const pt = points[idx];
+          if (!pt) return null;
+          return (
+            <text
+              key={`${idx}-${i}`}
+              x={xOf(idx)}
+              y={h - 6}
+              textAnchor={i === 0 ? 'start' : i === 2 ? 'end' : 'middle'}
+              className="num fill-stone-400 text-[10px] dark:fill-stone-500"
+            >
+              {pt.label}
+            </text>
+          );
+        })}
       </svg>
+      </div>
     </div>
   );
 }

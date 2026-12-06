@@ -49,16 +49,50 @@ export function statusTagTone(tag: string): Tone {
     case 'Heavy':
       return 'orange';
     case 'GC':
-      return 'purple';
+      return 'amber';
     case 'Active':
       return 'emerald';
     case 'Utility':
-      return 'blue';
+      return 'neutral';
     case 'Warming':
       return 'amber';
     default:
       return 'neutral';
   }
+}
+
+/** Translates internal engine tags into plain English for casual Terraria players. */
+export function playerStatusLabel(tag: string): string {
+  switch (tag) {
+    case 'Drop?':
+      return 'Safe to Remove';
+    case 'Heavy':
+      return 'High Lag';
+    case 'GC':
+      return 'Memory Stutter';
+    case 'Active':
+      return 'Using Often';
+    case 'Utility':
+      return 'QoL Helper';
+    case 'Warming':
+      return 'Measuring';
+    case 'Light':
+      return 'Light';
+    default:
+      return tag;
+  }
+}
+
+export function playerCauseLabel(cause: string): string {
+  if (cause === 'GC') return 'Memory Stutter';
+  if (cause === 'Freeze') return 'Heavy Lag Freeze';
+  return 'Slow Frame';
+}
+
+export function formatFreezeMs(ms: number): string {
+  if (ms >= 1000) return `${(ms / 1000).toFixed(2)}s`;
+  if (ms >= 100) return `${(ms / 1000).toFixed(2)}s`;
+  return `${ms.toFixed(0)} ms`;
 }
 
 export function formatDuration(seconds: number): string {

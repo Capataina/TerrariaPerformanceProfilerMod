@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { api } from '../api/client';
 import type { ModDetailResponse } from '../api/types';
-import { Badge, severityTone, statusTagTone } from '../components/Badge';
+import { Badge, playerStatusLabel, severityTone, statusTagTone } from '../components/Badge';
 import { PhaseBar } from '../components/PhaseBar';
 import { Sparkline } from '../components/Sparkline';
 
@@ -12,8 +12,11 @@ interface ModInlinePanelProps {
   compact?: boolean;
 }
 
+const detailCache = new Map<string, ModDetailResponse>();
+
 export function ModInlinePanel({ modName, sessionId, refreshKey, compact = false }: ModInlinePanelProps) {
-  const [data, setData] = useState<ModDetailResponse | null>(null);
+  const cacheKey = `${sessionId ?? 'live'}:${modName}`;
+  const [data, setData] = useState<ModDetailResponse | null>(() => detailCache.get(cacheKey) ?? null);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -21,6 +24,7 @@ export function ModInlinePanel({ modName, sessionId, refreshKey, compact = false
     api
       .getModDetail(modName, sessionId)
       .then((res) => {
+        detailCache.set(cacheKey, res);
         if (alive) {
           setData(res);
           setError(null);
@@ -32,7 +36,7 @@ export function ModInlinePanel({ modName, sessionId, refreshKey, compact = false
     return () => {
       alive = false;
     };
-  }, [modName, sessionId, refreshKey]);
+  }, [modName, sessionId, refreshKey, cacheKey]);
 
   const mod = data?.mod;
 
@@ -52,33 +56,33 @@ export function ModInlinePanel({ modName, sessionId, refreshKey, compact = false
           {/* Top Metric Strip + Phase Split */}
           <div className={`grid grid-cols-1 gap-3 ${compact ? 'lg:grid-cols-2' : 'lg:grid-cols-12'}`}>
             <div className={`grid grid-cols-2 gap-2.5 sm:grid-cols-4 ${compact ? '' : 'lg:col-span-6'}`}>
-              <Stat label="Avg CPU" value={`${mod.avgMs.toFixed(2)} ms`} />
-              <Stat label="Budget Share" value={`${mod.sharePct.toFixed(1)}%`} />
-              <Stat label="Allocs / sec" value={`${mod.allocKbPerSec.toFixed(0)} KB`} />
-              <Stat label="tML RAM Est." value={`${mod.ramMb.toFixed(1)} MB`} />
+              <Stat label="Time / Frame" value={`${mod.avgMs.toFixed(2)} ms`} />
+              <Stat label="Share of Mod Lag" value={`${mod.sharePct.toFixed(0)}%`} />
+              <Stat label="Memory Churn" value={`${mod.allocKbPerSec.toFixed(0)} KB/s`} />
+              <Stat label="RAM Used" value={`${mod.ramMb.toFixed(0)} MB`} />
             </div>
 
             <div className={`rounded-lg border border-stone-200/90 bg-white px-3.5 py-2.5 dark:border-stone-800 dark:bg-stone-900/70 ${compact ? '' : 'lg:col-span-6'}`}>
               <div className="mb-1.5 flex items-center justify-between text-xs">
-                <span className="font-medium text-stone-700 dark:text-stone-200">Update vs. Draw Split</span>
+                <span className="font-medium text-stone-700 dark:text-stone-200">Gameplay vs. Graphics</span>
                 <div className="flex items-center gap-2">
                   {mod.bossAvgMs > 0.01 && (
                     <span className="num text-[11px] text-stone-500 dark:text-stone-400">
-                      {mod.idleAvgMs.toFixed(2)}ms idle → {mod.bossAvgMs.toFixed(2)}ms boss
+                      {mod.idleAvgMs.toFixed(1)}ms calm → {mod.bossAvgMs.toFixed(1)}ms boss
                     </span>
                   )}
-                  <Badge tone={statusTagTone(mod.statusTag)}>{mod.statusTag}</Badge>
+                  <Badge tone={statusTagTone(mod.statusTag)}>{playerStatusLabel(mod.statusTag)}</Badge>
                 </div>
               </div>
               <PhaseBar updateMs={mod.updateMs} drawMs={mod.drawMs} maxMs={Math.max(0.1, mod.avgMs)} />
               <div className="num mt-1.5 flex justify-between text-[11px] text-stone-500 dark:text-stone-400">
                 <span className="inline-flex items-center gap-1.5">
                   <span className="h-2 w-2 rounded-full bg-blue-500" />
-                  Update {mod.updateMs.toFixed(2)} ms
+                  Gameplay {mod.updateMs.toFixed(2)} ms
                 </span>
                 <span className="inline-flex items-center gap-1.5">
                   <span className="h-2 w-2 rounded-full bg-purple-500" />
-                  Draw {mod.drawMs.toFixed(2)} ms
+                  Graphics {mod.drawMs.toFixed(2)} ms
                 </span>
               </div>
             </div>

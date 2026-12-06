@@ -2,18 +2,27 @@ import { useState } from 'react';
 import {
   AlertTriangle,
   ArrowRight,
+  CheckCircle2,
   ChevronRight,
   Clock,
   Cpu,
   Gauge,
   MemoryStick,
   ShieldAlert,
+  Wrench,
   Zap,
 } from 'lucide-react';
 import type { OverviewResponse } from '../api/types';
-import { Badge, formatDuration, severityTone, statusTagTone } from '../components/Badge';
+import {
+  Badge,
+  formatDuration,
+  formatFreezeMs,
+  playerCauseLabel,
+  playerStatusLabel,
+  severityTone,
+  statusTagTone,
+} from '../components/Badge';
 import { Collapsible } from '../components/Collapsible';
-import { LiveFrameStream } from '../components/LiveFrameStream';
 import { MemoryTrendChart } from '../components/MemoryTrendChart';
 import { SlidingTabs } from '../components/SlidingTabs';
 import { TimelineChart } from '../components/TimelineChart';
@@ -33,8 +42,8 @@ interface OverviewViewProps {
 type ChartMode = 'fps' | 'memory';
 
 const CHART_MODES = [
-  { key: 'fps' as const, label: 'FPS Timeline', testId: 'chart-mode-fps' },
-  { key: 'memory' as const, label: 'Memory & Churn', testId: 'chart-mode-memory' },
+  { key: 'fps' as const, label: 'FPS Over Time', testId: 'chart-mode-fps' },
+  { key: 'memory' as const, label: 'Memory Over Time', testId: 'chart-mode-memory' },
 ];
 
 export function OverviewView({
@@ -49,6 +58,7 @@ export function OverviewView({
   const [expandedTopMods, setExpandedTopMods] = useState<Set<string>>(() => new Set());
   const [expandedFindings, setExpandedFindings] = useState<Set<string>>(() => new Set());
   const [expandedStalls, setExpandedStalls] = useState<Set<number>>(() => new Set());
+  const [pulsedStallId, setPulsedStallId] = useState<number | null>(null);
   const [chartMode, setChartMode] = useState<ChartMode>('fps');
 
   const toggleTopMod = (name: string) =>
@@ -81,8 +91,12 @@ export function OverviewView({
       next.add(id);
       return next;
     });
-    const row = document.querySelector(`[data-testid="stall-row-${id}"]`);
-    row?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    setPulsedStallId(id);
+    window.setTimeout(() => setPulsedStallId((cur) => (cur === id ? null : cur)), 1400);
+    window.requestAnimationFrame(() => {
+      const row = document.querySelector(`[data-testid="stall-row-${id}"]`);
+      row?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    });
   };
 
   if (!data || data.state === 'waiting' || !data.summary) {
@@ -93,7 +107,7 @@ export function OverviewView({
           Waiting for a Terraria world to load
         </h2>
         <p className="mt-1 max-w-md text-xs text-stone-500 dark:text-stone-400">
-          Enter any world in tModLoader and live telemetry will stream here automatically. Past runs are available in the Sessions tab.
+          Enter any world in tModLoader and live performance advice will appear here automatically. Past runs are saved in the Sessions tab.
         </p>
       </div>
     );
@@ -104,24 +118,31 @@ export function OverviewView({
   const stalls = data.recentStalls ?? [];
   const topMods = data.topMods ?? [];
   const recentSeconds = data.recentSeconds ?? [];
-  const fpsTone =
+
+  const fpsVerdict = s.medianFps >= 55 ? 'Smooth' : s.medianFps >= 40 ? 'Choppy' : 'Slow-Mo';
+  const fpsTone = s.medianFps >= 55 ? 'emerald' : s.medianFps >= 40 ? 'amber' : 'red';
+  const fpsTextTone =
     s.medianFps >= 55
       ? 'text-emerald-600 dark:text-emerald-400'
-      : s.medianFps >= 45
+      : s.medianFps >= 40
         ? 'text-amber-600 dark:text-amber-400'
         : 'text-red-600 dark:text-red-400';
-  const ramStatus = s.ramSlopeMbPerHr >= 25 ? `+${s.ramSlopeMbPerHr.toFixed(0)} MB/hr` : 'Stable';
+  const fpsBarColor = s.medianFps >= 55 ? 'bg-emerald-500' : s.medianFps >= 40 ? 'bg-amber-500' : 'bg-red-500';
+  const fpsFillPct = Math.min(100, (s.medianFps / 60) * 100);
 
-  // Stacked Frame Budget Bar proportions (Update + Draw + Vanilla + Self)
-  const budgetTotal = Math.max(16.67, s.updateMs + s.drawMs + s.vanillaResidualMs + s.profilerSelfMs, s.avgFrameMs);
-  const upPct = Math.min(100, (s.updateMs / budgetTotal) * 100);
-  const drPct = Math.min(100 - upPct, (s.drawMs / budgetTotal) * 100);
-  const vanPct = Math.min(100 - upPct - drPct, (s.vanillaResidualMs / budgetTotal) * 100);
-  const selfPct = Math.min(100 - upPct - drPct - vanPct, (s.profilerSelfMs / budgetTotal) * 100);
+  const budgetPct = Math.round((s.avgFrameMs / 16.67) * 100);
+  const budgetFillPct = Math.min(100, budgetPct);
+  const budgetBarColor = budgetPct <= 95 ? 'bg-emerald-500' : budgetPct <= 130 ? 'bg-amber-500' : 'bg-red-500';
+  const budgetBadgeTone = budgetPct <= 95 ? 'emerald' : budgetPct <= 130 ? 'amber' : 'red';
+  const budgetLabel = budgetPct <= 95 ? 'Within target' : budgetPct <= 130 ? 'Heavy' : 'Overloaded';
+
+  const worstStallMs = stalls.length > 0 ? Math.max(...stalls.map((st) => st.durationMs)) : 0;
+  const ramClimbing = s.ramSlopeMbPerHr >= 25;
+  const maxModMs = Math.max(0.5, ...topMods.map((m) => m.avgMs));
 
   return (
     <div className="space-y-5">
-      {/* Degraded / Self-Overhead / Attribution Parity / Warming Banners */}
+      {/* System Integrity / Self-Overhead / Warming Alerts */}
       {data.degradedReason && (
         <div className="flex items-center gap-2.5 rounded-lg border border-red-300 bg-red-50 px-4 py-2.5 text-xs text-red-700 dark:border-red-900 dark:bg-red-950/50 dark:text-red-300">
           <AlertTriangle className="h-4 w-4 shrink-0" />
@@ -142,11 +163,10 @@ export function OverviewView({
           <span className="flex items-center gap-2">
             <Zap className="h-4 w-4 shrink-0" />
             <span>
-              <strong>Profiler overhead {data.overheadStatus}:</strong> estimated {s.profilerSelfMs.toFixed(2)} ms/t self-cost across{' '}
-              {(data.probeCallsPerTick ?? 0).toLocaleString()} probes/tick.
+              <strong>Profiler overhead is {data.overheadStatus}:</strong> estimated {s.profilerSelfMs.toFixed(2)} ms/frame self-cost.
             </span>
           </span>
-          <span className="shrink-0 font-medium underline">Inspect Health →</span>
+          <span className="shrink-0 font-medium underline">Open Health →</span>
         </button>
       )}
 
@@ -160,7 +180,7 @@ export function OverviewView({
             <ShieldAlert className="h-4 w-4 shrink-0" />
             <span>{data.attributionWarning}</span>
           </span>
-          <span className="shrink-0 font-medium underline">Diagnostics →</span>
+          <span className="shrink-0 font-medium underline">Inspect →</span>
         </button>
       )}
 
@@ -168,221 +188,102 @@ export function OverviewView({
         <div className="flex items-center gap-2.5 rounded-lg border border-amber-300/80 bg-amber-50 px-4 py-2.5 text-xs text-amber-800 dark:border-amber-900/80 dark:bg-amber-950/40 dark:text-amber-300">
           <Clock className="h-4 w-4 shrink-0" />
           <span>
-            Calibrating baseline ({data.warmingRemainingSec ?? 0}s left) — live frame bars and mod costs are streaming now while verdicts wait for minute 1.
+            Learning your world ({data.warmingRemainingSec ?? 0}s left) — live FPS and lag sources are updating now; recommendations appear after minute 1.
           </span>
         </div>
       )}
 
-      {/* Row 1: 4 KPI Tiles */}
-      <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 lg:grid-cols-4">
-        <div className="rounded-xl border border-stone-200 bg-white p-4 dark:border-stone-800 dark:bg-stone-900/70">
-          <div className="flex items-center justify-between text-xs text-stone-500 dark:text-stone-400">
-            <span>Update / Render FPS</span>
-            <Gauge className="h-3.5 w-3.5" />
+      {/* HERO: What You Should Do (Actionable Player Recommendations Right At The Top) */}
+      <section
+        className="rounded-xl border border-stone-200 bg-white p-5 dark:border-stone-800 dark:bg-stone-900/70"
+        data-testid="recommendations-hero"
+      >
+        <div className="mb-3.5 flex items-center justify-between gap-2">
+          <div>
+            <h2 className="text-sm font-semibold text-stone-900 dark:text-stone-100">What You Should Do</h2>
+            <p className="text-xs text-stone-500 dark:text-stone-400">
+              {findings.length > 0
+                ? 'Top changes that will actually improve your framerate and reduce freezes'
+                : data.warming
+                  ? 'Gathering 60 seconds of play before suggesting changes'
+                  : 'Your modpack looks healthy right now'}
+            </p>
           </div>
-          <div className={`num mt-1.5 text-2xl font-semibold tracking-tight ${fpsTone}`}>
-            {s.medianFps.toFixed(0)} <span className="text-base font-normal text-stone-400">/ {s.renderFps.toFixed(0)}</span>
-          </div>
-          <div className="num mt-1 text-xs text-stone-500 dark:text-stone-400">
-            1% low {s.p1Fps.toFixed(0)} FPS · {data.modCount ?? 0} mods
-          </div>
-        </div>
-
-        <div className="rounded-xl border border-stone-200 bg-white p-4 dark:border-stone-800 dark:bg-stone-900/70">
-          <div className="flex items-center justify-between text-xs text-stone-500 dark:text-stone-400">
-            <span>Avg Frame Time</span>
-            <Cpu className="h-3.5 w-3.5" />
-          </div>
-          <div className="num mt-1.5 text-2xl font-semibold tracking-tight text-stone-900 dark:text-stone-100">
-            {s.avgFrameMs.toFixed(1)} <span className="text-sm font-normal text-stone-400">ms</span>
-          </div>
-          <div className="num mt-1 flex items-center gap-2 text-xs text-stone-500 dark:text-stone-400">
-            <span className="text-blue-600 dark:text-blue-400">{s.updateMs.toFixed(1)}u</span>
-            <span>·</span>
-            <span className="text-purple-600 dark:text-purple-400">{s.drawMs.toFixed(1)}d</span>
-            <span>·</span>
-            <span>p95 {s.p95FrameMs.toFixed(1)}ms</span>
-          </div>
-        </div>
-
-        <div className="rounded-xl border border-stone-200 bg-white p-4 dark:border-stone-800 dark:bg-stone-900/70">
-          <div className="flex items-center justify-between text-xs text-stone-500 dark:text-stone-400">
-            <span>Stalls &amp; Spikes</span>
-            <AlertTriangle className="h-3.5 w-3.5" />
-          </div>
-          <div className="num mt-1.5 text-2xl font-semibold tracking-tight text-stone-900 dark:text-stone-100" data-testid="kpi-stalls">
-            {s.stallCount} <span className="text-sm font-normal text-stone-400">stalls</span>
-          </div>
-          <div className="num mt-1 text-xs text-stone-500 dark:text-stone-400">
-            {s.gcStallCount} GC · {s.freezeStallCount} freeze · {s.spikeCount} spikes
-          </div>
-        </div>
-
-        <button
-          type="button"
-          onClick={onToggleHealth}
-          className="btn-press cursor-pointer rounded-xl border border-stone-200 bg-white p-4 text-left hover:border-stone-300 dark:border-stone-800 dark:bg-stone-900/70 dark:hover:border-stone-700"
-        >
-          <div className="flex items-center justify-between text-xs text-stone-500 dark:text-stone-400">
-            <span>Process Memory</span>
-            <MemoryStick className="h-3.5 w-3.5" />
-          </div>
-          <div className="num mt-1.5 text-2xl font-semibold tracking-tight text-stone-900 dark:text-stone-100">
-            {(s.workingSetMb / 1024).toFixed(2)} <span className="text-sm font-normal text-stone-400">GB</span>
-          </div>
-          <div className="mt-1 flex items-center justify-between text-xs">
-            <span className={s.ramSlopeMbPerHr >= 25 ? 'text-amber-600 dark:text-amber-400' : 'text-emerald-600 dark:text-emerald-400'}>
-              {ramStatus}
-            </span>
-            <span className="text-stone-400">Health →</span>
-          </div>
-        </button>
-      </div>
-
-      {/* Row 2: Live 30s Frame Stream + Frame Budget Breakdown & Top 6 Mods */}
-      <div className="grid grid-cols-1 gap-5 xl:grid-cols-12">
-        <section className="flex flex-col rounded-xl border border-stone-200 bg-white p-4 xl:col-span-7 dark:border-stone-800 dark:bg-stone-900/70">
-          <div className="mb-3 flex items-center justify-between">
-            <h2 className="text-xs font-semibold uppercase tracking-wider text-stone-500 dark:text-stone-400">
-              Live 30s Frame Time Stream
-            </h2>
-            <span className="num text-[11px] text-stone-400">
-              {data.isLive ? '1 Hz live' : 'Historical run'}
-            </span>
-          </div>
-          <div className="flex-1">
-            <LiveFrameStream seconds={recentSeconds} />
-          </div>
-        </section>
-
-        <section className="flex flex-col rounded-xl border border-stone-200 bg-white p-4 xl:col-span-5 dark:border-stone-800 dark:bg-stone-900/70">
-          <div className="mb-3 flex items-center justify-between">
-            <h2 className="text-xs font-semibold uppercase tracking-wider text-stone-500 dark:text-stone-400">
-              Frame Budget &amp; Heaviest Mods
-            </h2>
-            <button
-              type="button"
-              onClick={onGoToMods}
-              className="inline-flex cursor-pointer items-center gap-1 text-xs font-medium text-blue-600 hover:underline dark:text-blue-400"
-            >
-              All {data.modCount ?? 0} mods <ArrowRight className="h-3 w-3" />
-            </button>
-          </div>
-
-          {/* Stacked Horizontal Frame Budget Bar */}
-          <div className="mb-3 rounded-lg border border-stone-200/80 bg-stone-50/70 p-2.5 dark:border-stone-800/80 dark:bg-stone-950/50">
-            <div className="flex h-2.5 w-full overflow-hidden rounded-full bg-stone-200 dark:bg-stone-800">
-              <div className="bar-grow h-full bg-blue-500" style={{ width: `${upPct.toFixed(1)}%` }} title={`Mod Update ${s.updateMs.toFixed(2)}ms`} />
-              <div className="bar-grow h-full bg-purple-500" style={{ width: `${drPct.toFixed(1)}%` }} title={`Mod Draw ${s.drawMs.toFixed(2)}ms`} />
-              <div className="bar-grow h-full bg-stone-400 dark:bg-stone-600" style={{ width: `${vanPct.toFixed(1)}%` }} title={`Vanilla ${s.vanillaResidualMs.toFixed(2)}ms`} />
-              <div className="bar-grow h-full bg-emerald-500" style={{ width: `${selfPct.toFixed(1)}%` }} title={`Self ${s.profilerSelfMs.toFixed(2)}ms`} />
-            </div>
-            <div className="num mt-2 flex flex-wrap items-center justify-between gap-2 text-[11px] text-stone-500 dark:text-stone-400">
-              <span className="inline-flex items-center gap-1">
-                <span className="h-1.5 w-1.5 rounded-full bg-blue-500" />
-                Update {s.updateMs.toFixed(1)}ms
-              </span>
-              <span className="inline-flex items-center gap-1">
-                <span className="h-1.5 w-1.5 rounded-full bg-purple-500" />
-                Draw {s.drawMs.toFixed(1)}ms
-              </span>
-              <span className="inline-flex items-center gap-1">
-                <span className="h-1.5 w-1.5 rounded-full bg-stone-400 dark:bg-stone-600" />
-                Vanilla {s.vanillaResidualMs.toFixed(1)}ms
-              </span>
-              <span className="inline-flex items-center gap-1">
-                <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
-                Self {s.profilerSelfMs.toFixed(2)}ms
-              </span>
-            </div>
-          </div>
-
-          {/* Top 6 Mods with Multi-Open Inline Drawers */}
-          {topMods.length === 0 ? (
-            <div className="flex flex-1 items-center justify-center rounded-lg border border-dashed border-stone-200 text-xs text-stone-500 dark:border-stone-800 dark:text-stone-400">
-              Measuring active mods...
-            </div>
-          ) : (
-            <div className="divide-y divide-stone-100 overflow-hidden rounded-lg border border-stone-200/80 dark:divide-stone-800/80 dark:border-stone-800">
-              {topMods.map((m) => {
-                const open = expandedTopMods.has(m.name);
-                return (
-                  <div key={m.name}>
-                    <button
-                      type="button"
-                      onClick={() => toggleTopMod(m.name)}
-                      aria-expanded={open}
-                      data-testid={`overview-mod-${m.name}`}
-                      className="row-interactive flex w-full cursor-pointer items-center justify-between gap-2.5 px-3 py-2 text-left text-xs"
-                    >
-                      <div className="flex min-w-0 items-center gap-2">
-                        <ChevronRight className={`chevron-rot h-3.5 w-3.5 shrink-0 text-stone-400 ${open ? 'rotate-90 text-stone-700 dark:text-stone-200' : ''}`} />
-                        <span className="truncate font-medium text-stone-900 dark:text-stone-100">{m.displayName}</span>
-                        <Badge tone={statusTagTone(m.statusTag)}>{m.statusTag}</Badge>
-                      </div>
-                      <div className="num flex shrink-0 items-center gap-2.5">
-                        <span className="text-[11px] text-stone-400">{m.sharePct.toFixed(0)}%</span>
-                        <span className="font-medium text-stone-900 dark:text-stone-100">{m.avgMs.toFixed(2)} ms</span>
-                      </div>
-                    </button>
-                    <Collapsible open={open}>
-                      <ModInlinePanel modName={m.name} sessionId={sessionId} refreshKey={refreshKey} compact />
-                    </Collapsible>
-                  </div>
-                );
-              })}
-            </div>
-          )}
-        </section>
-      </div>
-
-      {/* Row 3: Top Findings with Inline Multi-Open Expanders */}
-      <section className="rounded-xl border border-stone-200 bg-white p-4 dark:border-stone-800 dark:bg-stone-900/70">
-        <div className="mb-3 flex items-center justify-between">
-          <h2 className="text-xs font-semibold uppercase tracking-wider text-stone-500 dark:text-stone-400">
-            Top Findings
-          </h2>
           {(data.totalFindings ?? 0) > 0 && (
             <button
               type="button"
               onClick={onGoToInsights}
-              className="inline-flex cursor-pointer items-center gap-1 text-xs font-medium text-blue-600 hover:underline dark:text-blue-400"
+              className="inline-flex cursor-pointer items-center gap-1 rounded-md border border-stone-200 px-2.5 py-1 text-xs font-medium text-stone-700 hover:bg-stone-100 dark:border-stone-700 dark:text-stone-300 dark:hover:bg-stone-800"
             >
-              View all {data.totalFindings} <ArrowRight className="h-3 w-3" />
+              All {data.totalFindings} recommendations <ArrowRight className="h-3 w-3" />
             </button>
           )}
         </div>
+
         {findings.length === 0 ? (
-          <p className="text-xs text-stone-500 dark:text-stone-400">
-            {data.warming ? 'Calibrating first minute...' : 'No performance issues detected so far — your modlist is running clean.'}
-          </p>
+          <div className="flex items-center gap-3 rounded-lg border border-emerald-200/80 bg-emerald-50/60 px-4 py-3 text-xs text-emerald-800 dark:border-emerald-900/70 dark:bg-emerald-950/30 dark:text-emerald-300">
+            <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-500" />
+            <span>
+              {data.warming
+                ? 'Measuring baseline for the first minute so we never give false advice...'
+                : `Everything looks smooth (${s.medianFps.toFixed(0)} FPS) — no mods need to be removed or tweaked right now.`}
+            </span>
+          </div>
         ) : (
-          <div className="divide-y divide-stone-200/80 dark:divide-stone-800/80">
+          <div className="space-y-3">
             {findings.map((f) => {
               const open = expandedFindings.has(f.id);
+              const borderAccent =
+                f.severity === 'red'
+                  ? 'border-l-red-500'
+                  : f.severity === 'orange'
+                    ? 'border-l-orange-500'
+                    : 'border-l-amber-500';
+              const priorityLabel =
+                f.severity === 'red' ? 'High Impact' : f.severity === 'orange' ? 'Recommended' : 'Worth Checking';
+
               return (
-                <div key={f.id} className="first:pt-0">
+                <div
+                  key={f.id}
+                  className={`overflow-hidden rounded-lg border border-stone-200/90 border-l-[3px] bg-stone-50/50 dark:border-stone-800 dark:bg-stone-950/40 ${borderAccent}`}
+                >
                   <button
                     type="button"
                     onClick={() => toggleFinding(f.id)}
                     aria-expanded={open}
-                    className="row-interactive flex w-full cursor-pointer flex-wrap items-center justify-between gap-3 rounded-lg px-2 py-2.5 text-left"
+                    className="row-interactive flex w-full cursor-pointer flex-col gap-2.5 px-4 py-3.5 text-left"
                   >
-                    <div className="flex min-w-0 items-start gap-2.5">
-                      <ChevronRight className={`chevron-rot mt-0.5 h-3.5 w-3.5 shrink-0 text-stone-400 ${open ? 'rotate-90 text-stone-700 dark:text-stone-200' : ''}`} />
-                      <Badge tone={severityTone(f.severity)}>{f.severity === 'red' ? 'High' : f.severity === 'orange' ? 'Med' : 'Watch'}</Badge>
-                      <div className="min-w-0">
-                        <div className="text-sm font-medium text-stone-900 dark:text-stone-100">{f.headline}</div>
-                        <div className="text-xs text-stone-500 dark:text-stone-400">{f.summary}</div>
+                    <div className="flex w-full items-start justify-between gap-3">
+                      <div className="flex min-w-0 items-start gap-2.5">
+                        <ChevronRight
+                          className={`chevron-rot mt-0.5 h-4 w-4 shrink-0 text-stone-400 ${
+                            open ? 'rotate-90 text-stone-800 dark:text-stone-100' : ''
+                          }`}
+                        />
+                        <div className="min-w-0 space-y-0.5">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <Badge tone={severityTone(f.severity)}>{priorityLabel}</Badge>
+                            <span className="text-sm font-semibold text-stone-900 dark:text-stone-100">{f.headline}</span>
+                          </div>
+                          <p className="text-xs text-stone-600 dark:text-stone-400">{f.summary}</p>
+                        </div>
                       </div>
+                      <span className="shrink-0 text-xs font-medium text-stone-400">{open ? 'Hide' : 'Details'}</span>
                     </div>
-                    <span className="shrink-0 text-[11px] font-medium text-stone-400">
-                      {open ? 'Hide details' : 'Details'}
-                    </span>
+
+                    {f.action && (
+                      <div className="ml-6 flex items-center gap-2 rounded-md border border-stone-200/80 bg-white px-3 py-1.5 text-xs text-stone-800 dark:border-stone-800 dark:bg-stone-900/80 dark:text-stone-200">
+                        <Wrench className="h-3.5 w-3.5 shrink-0 text-emerald-600 dark:text-emerald-400" />
+                        <span>
+                          <strong className="font-semibold text-stone-900 dark:text-stone-100">Do this:</strong> {f.action}
+                        </span>
+                      </div>
+                    )}
                   </button>
+
                   <Collapsible open={open}>
-                    <div className="mb-2 space-y-2 rounded-lg border border-stone-200/80 bg-stone-50/70 p-3 dark:border-stone-800/80 dark:bg-stone-950/40">
-                      <p className="num text-[11px] text-stone-600 dark:text-stone-300">{f.evidence}</p>
+                    <div className="space-y-2 border-t border-stone-200/80 bg-white/70 p-3.5 dark:border-stone-800/80 dark:bg-stone-950/60">
+                      <p className="num text-[11px] text-stone-500 dark:text-stone-400">Technical proof: {f.evidence}</p>
                       {f.modName && (
                         <ModInlinePanel modName={f.modName} sessionId={sessionId} refreshKey={refreshKey} compact />
                       )}
@@ -395,15 +296,136 @@ export function OverviewView({
         )}
       </section>
 
-      {/* Row 4: Session Timeline / Memory Toggle + Recent Stalls (Inline Multi-Open Forensics) */}
+      {/* Row 1: 4 Big, Filled Player Health Cards (zero empty void) */}
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        {/* Card 1: Game Speed */}
+        <div className="flex flex-col justify-between gap-3 rounded-xl border border-stone-200 bg-white p-5 dark:border-stone-800 dark:bg-stone-900/70">
+          <div className="flex items-center justify-between">
+            <span className="flex items-center gap-1.5 text-xs font-medium text-stone-500 dark:text-stone-400">
+              <Gauge className="h-3.5 w-3.5" /> Game Speed
+            </span>
+            <Badge tone={fpsTone}>{fpsVerdict}</Badge>
+          </div>
+          <div className="flex items-baseline gap-2">
+            <span className={`num text-3xl font-bold tracking-tight ${fpsTextTone}`}>{s.medianFps.toFixed(0)}</span>
+            <span className="text-sm font-medium text-stone-400">FPS</span>
+          </div>
+          <div className="space-y-1.5">
+            <div className="h-2 w-full overflow-hidden rounded-full bg-stone-200/90 dark:bg-stone-800">
+              <div className={`bar-grow h-full rounded-full ${fpsBarColor}`} style={{ width: `${fpsFillPct.toFixed(0)}%` }} />
+            </div>
+            <div className="num flex justify-between text-xs text-stone-500 dark:text-stone-400">
+              <span>Lowest dips: {s.p1Fps.toFixed(0)} FPS</span>
+              <span>{data.modCount ?? 0} mods</span>
+            </div>
+          </div>
+        </div>
+
+        {/* Card 2: Frame Load */}
+        <div className="flex flex-col justify-between gap-3 rounded-xl border border-stone-200 bg-white p-5 dark:border-stone-800 dark:bg-stone-900/70">
+          <div className="flex items-center justify-between">
+            <span className="flex items-center gap-1.5 text-xs font-medium text-stone-500 dark:text-stone-400">
+              <Cpu className="h-3.5 w-3.5" /> Frame Budget Used
+            </span>
+            <Badge tone={budgetBadgeTone}>{budgetLabel}</Badge>
+          </div>
+          <div className="flex items-baseline gap-2">
+            <span className="num text-3xl font-bold tracking-tight text-stone-900 dark:text-stone-100">{budgetPct}%</span>
+            <span className="num text-xs text-stone-400">{s.avgFrameMs.toFixed(1)} / 16.7 ms</span>
+          </div>
+          <div className="space-y-1.5">
+            <div className="h-2 w-full overflow-hidden rounded-full bg-stone-200/90 dark:bg-stone-800">
+              <div className={`bar-grow h-full rounded-full ${budgetBarColor}`} style={{ width: `${budgetFillPct}%` }} />
+            </div>
+            <div className="num flex justify-between text-xs text-stone-500 dark:text-stone-400">
+              <span>Gameplay {s.updateMs.toFixed(1)} ms</span>
+              <span>Graphics {s.drawMs.toFixed(1)} ms</span>
+            </div>
+          </div>
+        </div>
+
+        {/* Card 3: Freezes & Stutters */}
+        <div className="flex flex-col justify-between gap-3 rounded-xl border border-stone-200 bg-white p-5 dark:border-stone-800 dark:bg-stone-900/70">
+          <div className="flex items-center justify-between">
+            <span className="flex items-center gap-1.5 text-xs font-medium text-stone-500 dark:text-stone-400">
+              <AlertTriangle className="h-3.5 w-3.5" /> Freezes &amp; Stutters
+            </span>
+            <Badge tone={s.stallCount === 0 ? 'emerald' : s.stallCount <= 2 ? 'amber' : 'red'}>
+              {s.stallCount === 0 ? 'None' : worstStallMs > 0 ? `Worst ${formatFreezeMs(worstStallMs)}` : 'Detected'}
+            </Badge>
+          </div>
+          <div className="flex items-baseline gap-2" data-testid="kpi-stalls">
+            <span className="num text-3xl font-bold tracking-tight text-stone-900 dark:text-stone-100">{s.stallCount}</span>
+            <span className="text-sm font-medium text-stone-400">{s.stallCount === 1 ? 'freeze' : 'freezes'}</span>
+          </div>
+          <div className="space-y-1.5">
+            <div className="flex h-2 w-full gap-1 overflow-hidden rounded-full bg-stone-200/90 dark:bg-stone-800">
+              {s.stallCount > 0 ? (
+                <>
+                  <div
+                    className="bar-grow h-full bg-amber-500"
+                    style={{ width: `${(s.gcStallCount / Math.max(1, s.stallCount)) * 100}%` }}
+                  />
+                  <div
+                    className="bar-grow h-full bg-red-500"
+                    style={{ width: `${(s.freezeStallCount / Math.max(1, s.stallCount)) * 100}%` }}
+                  />
+                </>
+              ) : (
+                <div className="h-full w-full bg-emerald-500/40" />
+              )}
+            </div>
+            <div className="num flex justify-between text-xs text-stone-500 dark:text-stone-400">
+              <span>{s.gcStallCount} memory · {s.freezeStallCount} lag</span>
+              <span>{s.spikeCount} spikes</span>
+            </div>
+          </div>
+        </div>
+
+        {/* Card 4: Memory Used */}
+        <button
+          type="button"
+          onClick={onToggleHealth}
+          className="btn-press flex cursor-pointer flex-col justify-between gap-3 rounded-xl border border-stone-200 bg-white p-5 text-left hover:border-stone-300 dark:border-stone-800 dark:bg-stone-900/70 dark:hover:border-stone-700"
+        >
+          <div className="flex items-center justify-between">
+            <span className="flex items-center gap-1.5 text-xs font-medium text-stone-500 dark:text-stone-400">
+              <MemoryStick className="h-3.5 w-3.5" /> Memory Used
+            </span>
+            <Badge tone={ramClimbing ? 'amber' : 'emerald'}>{ramClimbing ? 'Climbing' : 'Stable'}</Badge>
+          </div>
+          <div className="flex items-baseline gap-2">
+            <span className="num text-3xl font-bold tracking-tight text-stone-900 dark:text-stone-100">
+              {(s.workingSetMb / 1024).toFixed(2)}
+            </span>
+            <span className="text-sm font-medium text-stone-400">GB</span>
+          </div>
+          <div className="space-y-1.5">
+            <div className="h-2 w-full overflow-hidden rounded-full bg-stone-200/90 dark:bg-stone-800">
+              <div
+                className={`bar-grow h-full rounded-full ${ramClimbing ? 'bg-amber-500' : 'bg-emerald-500'}`}
+                style={{ width: `${Math.min(100, (s.workingSetMb / 8192) * 100).toFixed(0)}%` }}
+              />
+            </div>
+            <div className="flex items-center justify-between text-xs text-stone-500 dark:text-stone-400">
+              <span>{ramClimbing ? `+${s.ramSlopeMbPerHr.toFixed(0)} MB/hr` : 'No memory leak'}</span>
+              <span className="font-medium text-stone-400">Health →</span>
+            </div>
+          </div>
+        </button>
+      </div>
+
+      {/* Row 2: Full-Session History (FPS / Memory) + Biggest Lag Sources side-by-side */}
       <div className="grid grid-cols-1 gap-5 xl:grid-cols-12">
-        <section className="rounded-xl border border-stone-200 bg-white p-4 xl:col-span-7 dark:border-stone-800 dark:bg-stone-900/70">
+        <section className="flex flex-col rounded-xl border border-stone-200 bg-white p-5 xl:col-span-7 dark:border-stone-800 dark:bg-stone-900/70">
           <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
             <div>
-              <h2 className="text-xs font-semibold uppercase tracking-wider text-stone-500 dark:text-stone-400">
-                Session Trend · {data.worldName}
+              <h2 className="text-sm font-semibold text-stone-900 dark:text-stone-100">
+                Session History · {data.worldName}
               </h2>
-              <span className="num text-[11px] text-stone-400">{formatDuration(data.durationSeconds ?? 0)} elapsed</span>
+              <p className="num text-xs text-stone-500 dark:text-stone-400">
+                {formatDuration(data.durationSeconds ?? 0)} played · click any freeze pin to inspect below
+              </p>
             </div>
 
             <SlidingTabs
@@ -416,11 +438,13 @@ export function OverviewView({
             />
           </div>
 
-          <div key={chartMode} className="view-stage">
+          <div key={chartMode} className="view-stage flex-1">
             {chartMode === 'fps' ? (
               <TimelineChart
                 minutes={data.timelineMinutes ?? []}
+                recentSeconds={recentSeconds}
                 stalls={stalls}
+                highlightedStallIds={expandedStalls}
                 onSelectStall={selectStallFromChart}
               />
             ) : (
@@ -429,61 +453,160 @@ export function OverviewView({
           </div>
         </section>
 
-        <section className="rounded-xl border border-stone-200 bg-white p-4 xl:col-span-5 dark:border-stone-800 dark:bg-stone-900/70">
-          <div className="mb-3 flex items-center justify-between">
-            <h2 className="text-xs font-semibold uppercase tracking-wider text-stone-500 dark:text-stone-400">
-              Recent Stalls &amp; Freezes
-            </h2>
-            <span className="text-[11px] text-stone-400">
-              {expandedStalls.size > 0 ? `${expandedStalls.size} expanded` : 'Click rows to inspect inline'}
-            </span>
+        <section className="flex flex-col rounded-xl border border-stone-200 bg-white p-5 xl:col-span-5 dark:border-stone-800 dark:bg-stone-900/70">
+          <div className="mb-3 flex items-center justify-between gap-2">
+            <div>
+              <h2 className="text-sm font-semibold text-stone-900 dark:text-stone-100">Biggest Lag Sources</h2>
+              <p className="text-xs text-stone-500 dark:text-stone-400">Click any mod to inspect details &amp; hooks</p>
+            </div>
+            <button
+              type="button"
+              onClick={onGoToMods}
+              className="inline-flex cursor-pointer items-center gap-1 text-xs font-medium text-blue-600 hover:underline dark:text-blue-400"
+            >
+              See all {data.modCount ?? 0} <ArrowRight className="h-3 w-3" />
+            </button>
           </div>
-          {stalls.length === 0 ? (
-            <div className="flex h-44 items-center justify-center rounded-lg border border-dashed border-stone-200 text-xs text-stone-500 dark:border-stone-800 dark:text-stone-400">
-              0 stalls recorded ({s.altTabsIgnored} alt-tabs ignored)
+
+          {topMods.length === 0 ? (
+            <div className="flex flex-1 items-center justify-center rounded-lg border border-dashed border-stone-200 text-xs text-stone-500 dark:border-stone-800 dark:text-stone-400">
+              Measuring active mods...
             </div>
           ) : (
-            <div className="max-h-72 overflow-y-auto rounded-lg border border-stone-200/80 dark:border-stone-800">
-              <div className="divide-y divide-stone-100 dark:divide-stone-800/80">
-                {stalls.map((st) => {
-                  const open = expandedStalls.has(st.id);
-                  return (
-                    <div key={st.id}>
-                      <button
-                        type="button"
-                        onClick={() => toggleStall(st.id)}
-                        aria-expanded={open}
-                        data-testid={`stall-row-${st.id}`}
-                        className="row-interactive grid w-full cursor-pointer grid-cols-[16px_54px_56px_64px_1fr] items-center gap-2 px-3 py-2 text-left text-xs"
-                      >
-                        <ChevronRight className={`chevron-rot h-3.5 w-3.5 text-stone-400 ${open ? 'rotate-90 text-stone-700 dark:text-stone-200' : ''}`} />
-                        <span className="num text-stone-500 dark:text-stone-400">{formatDuration(st.secondOffset)}</span>
-                        <span>
-                          <Badge tone={st.cause === 'GC' ? 'purple' : 'red'}>{st.cause}</Badge>
-                        </span>
-                        <span className="num text-right font-medium text-stone-900 dark:text-stone-100">
-                          {st.durationMs.toFixed(0)} ms
-                        </span>
-                        <span className="truncate pl-1 text-stone-700 dark:text-stone-300">
-                          {st.culprits[0]?.modName ?? '—'}
-                        </span>
-                      </button>
+            <div className="divide-y divide-stone-100 overflow-hidden rounded-lg border border-stone-200/80 dark:divide-stone-800/80 dark:border-stone-800">
+              {topMods.map((m) => {
+                const open = expandedTopMods.has(m.name);
+                const pct = Math.max(4, Math.min(100, (m.avgMs / maxModMs) * 100));
+                const barColor =
+                  m.statusTag === 'Drop?' || m.avgMs >= 3.0
+                    ? 'bg-red-500'
+                    : m.avgMs >= 1.2 || m.statusTag === 'Heavy'
+                      ? 'bg-amber-500'
+                      : 'bg-emerald-500/80';
 
-                      <Collapsible open={open}>
-                        <StallInlinePanel
-                          stall={st}
-                          altTabsIgnored={s.altTabsIgnored}
-                          onJumpToMod={onJumpToMod}
-                        />
-                      </Collapsible>
-                    </div>
-                  );
-                })}
-              </div>
+                return (
+                  <div key={m.name}>
+                    <button
+                      type="button"
+                      onClick={() => toggleTopMod(m.name)}
+                      aria-expanded={open}
+                      data-testid={`overview-mod-${m.name}`}
+                      className="row-interactive flex w-full cursor-pointer flex-col gap-1.5 px-3.5 py-2.5 text-left text-xs"
+                    >
+                      <div className="flex w-full items-center justify-between gap-2">
+                        <div className="flex min-w-0 items-center gap-2">
+                          <ChevronRight
+                            className={`chevron-rot h-3.5 w-3.5 shrink-0 text-stone-400 ${
+                              open ? 'rotate-90 text-stone-800 dark:text-stone-100' : ''
+                            }`}
+                          />
+                          <span className="truncate text-[13px] font-medium text-stone-900 dark:text-stone-100">
+                            {m.displayName}
+                          </span>
+                          <Badge tone={statusTagTone(m.statusTag)}>{playerStatusLabel(m.statusTag)}</Badge>
+                        </div>
+                        <span className="num shrink-0 font-semibold text-stone-900 dark:text-stone-100">
+                          {m.avgMs.toFixed(1)} ms
+                        </span>
+                      </div>
+
+                      <div className="flex items-center gap-2.5 pl-5">
+                        <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-stone-200/80 dark:bg-stone-800">
+                          <div className={`bar-grow h-full rounded-full ${barColor}`} style={{ width: `${pct.toFixed(0)}%` }} />
+                        </div>
+                        <span className="num w-20 shrink-0 text-right text-[11px] text-stone-400">
+                          {m.sharePct.toFixed(0)}% of mods
+                        </span>
+                      </div>
+                    </button>
+
+                    <Collapsible open={open}>
+                      <ModInlinePanel modName={m.name} sessionId={sessionId} refreshKey={refreshKey} compact />
+                    </Collapsible>
+                  </div>
+                );
+              })}
             </div>
           )}
         </section>
       </div>
+
+      {/* Row 3 (Full Width — Spacious, Never Cramped!): Freezes & Stutters Log */}
+      <section className="rounded-xl border border-stone-200 bg-white p-5 dark:border-stone-800 dark:bg-stone-900/70">
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 className="text-sm font-semibold text-stone-900 dark:text-stone-100">Freezes &amp; Stutters Log</h2>
+            <p className="text-xs text-stone-500 dark:text-stone-400">
+              Click any freeze to see which mod caused it and what to do ({s.altTabsIgnored} alt-tabs filtered out automatically)
+            </p>
+          </div>
+          {expandedStalls.size > 0 && (
+            <span className="num text-xs text-stone-400">{expandedStalls.size} expanded</span>
+          )}
+        </div>
+
+        {stalls.length === 0 ? (
+          <div className="flex items-center gap-2.5 rounded-lg border border-dashed border-stone-200 px-4 py-5 text-xs text-stone-500 dark:border-stone-800 dark:text-stone-400">
+            <CheckCircle2 className="h-4 w-4 text-emerald-500" />
+            <span>Zero freezes or stutters recorded this session.</span>
+          </div>
+        ) : (
+          <div className="divide-y divide-stone-100 overflow-hidden rounded-lg border border-stone-200/80 dark:divide-stone-800/80 dark:border-stone-800">
+            {stalls.map((st) => {
+              const open = expandedStalls.has(st.id);
+              const pulsed = pulsedStallId === st.id;
+              return (
+                <div
+                  key={st.id}
+                  className={pulsed ? 'ring-2 ring-inset ring-amber-400/80 transition-shadow duration-300' : ''}
+                >
+                  <button
+                    type="button"
+                    onClick={() => toggleStall(st.id)}
+                    aria-expanded={open}
+                    data-testid={`stall-row-${st.id}`}
+                    className={`row-interactive flex w-full cursor-pointer flex-wrap items-center justify-between gap-3 px-4 py-3 text-left text-xs ${
+                      open ? 'bg-stone-50/90 dark:bg-stone-800/40' : ''
+                    }`}
+                  >
+                    <div className="flex flex-wrap items-center gap-3">
+                      <ChevronRight
+                        className={`chevron-rot h-4 w-4 text-stone-400 ${
+                          open ? 'rotate-90 text-stone-800 dark:text-stone-100' : ''
+                        }`}
+                      />
+                      <span className="num w-16 text-stone-500 dark:text-stone-400">{formatDuration(st.secondOffset)}</span>
+                      <Badge tone={st.cause === 'GC' ? 'amber' : 'red'}>{playerCauseLabel(st.cause)}</Badge>
+                      <span className="num text-sm font-semibold text-stone-900 dark:text-stone-100">
+                        {formatFreezeMs(st.durationMs)} freeze
+                      </span>
+                      <span className="text-stone-500 dark:text-stone-400">during {st.context}</span>
+                    </div>
+
+                    <div className="flex items-center gap-3">
+                      <span className="text-stone-600 dark:text-stone-300">
+                        Likely cause:{' '}
+                        <strong className="font-semibold text-stone-900 dark:text-stone-100">
+                          {st.culprits[0]?.modName ?? 'Vanilla / Unknown'}
+                        </strong>
+                      </span>
+                      <span className="text-[11px] text-stone-400">{open ? 'Hide' : 'Inspect'}</span>
+                    </div>
+                  </button>
+
+                  <Collapsible open={open}>
+                    <StallInlinePanel
+                      stall={st}
+                      altTabsIgnored={s.altTabsIgnored}
+                      onJumpToMod={onJumpToMod}
+                    />
+                  </Collapsible>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </section>
     </div>
   );
 }
