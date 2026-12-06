@@ -1,0 +1,302 @@
+import type {
+  HealthResponse,
+  InsightsResponse,
+  ModDetailResponse,
+  ModlistDiffResponse,
+  ModRow,
+  ModsResponse,
+  OverviewResponse,
+  SessionsResponse,
+  StallDetailResponse,
+  TimelineMinute,
+} from './types';
+
+function buildMockMods(): ModRow[] {
+  const core: ModRow[] = [
+    { name: 'CalamityMod', displayName: 'Calamity Mod', version: '2.0.5', archetype: 'Content', avgMs: 4.82, updateMs: 3.41, drawMs: 1.41, sharePct: 33.9, allocKbPerSec: 1240, ramMb: 612, stallCount: 1, spikeCount: 5, statusTag: 'Heavy', rosterTotal: 5831, sessionInteractions: 18420, lifetimeRuns: 6, lifetimeInteractions: 112400 },
+    { name: 'CalamityVanities', displayName: "Calamity's Vanities", version: '11.0.13', archetype: 'Content', avgMs: 2.14, updateMs: 1.72, drawMs: 0.42, sharePct: 15.1, allocKbPerSec: 420, ramMb: 78, stallCount: 0, spikeCount: 2, statusTag: 'Drop?', rosterTotal: 1120, sessionInteractions: 0, lifetimeRuns: 6, lifetimeInteractions: 0 },
+    { name: 'MagicStorage', displayName: 'Magic Storage', version: '0.6.0.4', archetype: 'Content', avgMs: 1.44, updateMs: 1.12, drawMs: 0.32, sharePct: 10.1, allocKbPerSec: 890, ramMb: 34, stallCount: 2, spikeCount: 4, statusTag: 'GC', rosterTotal: 94, sessionInteractions: 4120, lifetimeRuns: 6, lifetimeInteractions: 29400 },
+    { name: 'FargosSouls', displayName: "Fargo's Souls Mod", version: '1.6.11', archetype: 'Content', avgMs: 1.28, updateMs: 0.89, drawMs: 0.39, sharePct: 9.0, allocKbPerSec: 180, ramMb: 142, stallCount: 0, spikeCount: 1, statusTag: 'Active', rosterTotal: 910, sessionInteractions: 840, lifetimeRuns: 6, lifetimeInteractions: 5200 },
+    { name: 'ThoriumMod', displayName: 'Thorium Mod', version: '1.7.1.6', archetype: 'Content', avgMs: 0.94, updateMs: 0.78, drawMs: 0.16, sharePct: 6.6, allocKbPerSec: 95, ramMb: 285, stallCount: 0, spikeCount: 1, statusTag: 'Drop?', rosterTotal: 2940, sessionInteractions: 0, lifetimeRuns: 6, lifetimeInteractions: 0 },
+    { name: 'RecipeBrowser', displayName: 'Recipe Browser', version: '0.10.6', archetype: 'Utility', avgMs: 0.48, updateMs: 0.14, drawMs: 0.34, sharePct: 3.4, allocKbPerSec: 110, ramMb: 22, stallCount: 0, spikeCount: 2, statusTag: 'Utility', rosterTotal: 0, sessionInteractions: 320, lifetimeRuns: 6, lifetimeInteractions: 1940 },
+    { name: 'InfernumMode', displayName: 'Calamity Infernum', version: '2.0.1', archetype: 'Content', avgMs: 0.62, updateMs: 0.21, drawMs: 0.41, sharePct: 4.4, allocKbPerSec: 140, ramMb: 190, stallCount: 0, spikeCount: 0, statusTag: 'Active', rosterTotal: 214, sessionInteractions: 620, lifetimeRuns: 4, lifetimeInteractions: 2100 },
+    { name: 'Nitrate', displayName: 'Not Quite Nitrate', version: '1.4.2', archetype: 'Utility', avgMs: 0.31, updateMs: 0.08, drawMs: 0.23, sharePct: 2.2, allocKbPerSec: 12, ramMb: 6, stallCount: 0, spikeCount: 0, statusTag: 'Utility', rosterTotal: 0, sessionInteractions: 0, lifetimeRuns: 6, lifetimeInteractions: 0 },
+    { name: 'BossChecklist', displayName: 'Boss Checklist', version: '2.2.2', archetype: 'Utility', avgMs: 0.19, updateMs: 0.06, drawMs: 0.13, sharePct: 1.3, allocKbPerSec: 18, ramMb: 19, stallCount: 0, spikeCount: 0, statusTag: 'Utility', rosterTotal: 0, sessionInteractions: 180, lifetimeRuns: 6, lifetimeInteractions: 920 },
+    { name: 'StarsAbove', displayName: 'The Stars Above', version: '2.1.4', archetype: 'Content', avgMs: 0.54, updateMs: 0.42, drawMs: 0.12, sharePct: 3.8, allocKbPerSec: 65, ramMb: 164, stallCount: 0, spikeCount: 0, statusTag: 'Drop?', rosterTotal: 420, sessionInteractions: 0, lifetimeRuns: 5, lifetimeInteractions: 0 },
+  ];
+
+  // Add realistic tail up to 94 mods to test tail-collapse & scroll stability.
+  for (let i = core.length; i < 94; i++) {
+    const ms = Number((0.02 + ((94 - i) / 94) * 0.09).toFixed(3));
+    core.push({
+      name: `ModPackHelper${i}`,
+      displayName: `ModPack Helper ${i}`,
+      version: `1.${i % 9}.0`,
+      archetype: i % 3 === 0 ? 'Utility' : 'Content',
+      avgMs: ms,
+      updateMs: Number((ms * 0.7).toFixed(3)),
+      drawMs: Number((ms * 0.3).toFixed(3)),
+      sharePct: Number(((ms / 14.2) * 100).toFixed(1)),
+      allocKbPerSec: Number((ms * 18).toFixed(1)),
+      ramMb: Number((2 + (i % 15)).toFixed(1)),
+      stallCount: 0,
+      spikeCount: 0,
+      statusTag: i % 3 === 0 ? 'Utility' : i % 2 === 0 ? 'Active' : 'Light',
+      rosterTotal: i % 3 === 0 ? 0 : 24 + i,
+      sessionInteractions: i % 2 === 0 ? 120 + i : 4,
+      lifetimeRuns: 6,
+      lifetimeInteractions: i % 2 === 0 ? 800 + i * 3 : 20,
+    });
+  }
+  return core;
+}
+
+const MOCK_MODS = buildMockMods();
+
+const MOCK_TIMELINE: TimelineMinute[] = Array.from({ length: 42 }, (_, i) => {
+  const isBoss = i >= 18 && i <= 23;
+  const hasGc = i === 12 || i === 31;
+  const hasFreeze = i === 21;
+  const fps = hasFreeze ? 32.4 : hasGc ? 44.1 : isBoss ? 51.2 + (i % 3) : 58.6 + ((i % 4) * 0.3);
+  return {
+    minute: i,
+    fps: Number(fps.toFixed(1)),
+    frameMs: Number((1000 / Math.max(20, fps)).toFixed(2)),
+    updateMs: Number((isBoss ? 12.1 : 9.4).toFixed(2)),
+    drawMs: Number((isBoss ? 5.6 : 4.2).toFixed(2)),
+    ramMb: Number((2910 + i * 5.2).toFixed(1)),
+    biome: isBoss ? 'Brimstone Crag' : i > 28 ? 'Hallow' : 'Forest',
+    boss: isBoss ? 'Supreme Calamitas' : null,
+    stalls: hasGc || hasFreeze ? 1 : 0,
+    spikes: isBoss ? 3 : hasGc ? 2 : 0,
+    topMod: hasGc ? 'MagicStorage' : 'CalamityMod',
+  };
+});
+
+export const MOCK_OVERVIEW: OverviewResponse = {
+  state: 'live',
+  isLive: true,
+  paused: false,
+  warming: false,
+  degradedReason: null,
+  sessionId: '20261206-141000-live0001',
+  worldName: 'CalamityDeath',
+  durationSeconds: 4320,
+  cleanExit: false,
+  modCount: 94,
+  summary: {
+    medianFps: 58.2,
+    p1Fps: 31.4,
+    renderFps: 58.0,
+    avgFrameMs: 14.2,
+    p95FrameMs: 18.9,
+    updateMs: 9.8,
+    drawMs: 4.4,
+    vanillaResidualMs: 2.1,
+    stallCount: 3,
+    gcStallCount: 2,
+    freezeStallCount: 1,
+    altTabsIgnored: 2,
+    spikeCount: 14,
+    ramStartMb: 2910,
+    ramEndMb: 3128,
+    workingSetMb: 3240,
+    ramSlopeMbPerHr: 18.4,
+    profilerSelfMs: 0.08,
+    profilerRamMb: 9.4,
+  },
+  topFindings: [
+    {
+      id: 'unused-CalamityVanities',
+      category: 'UnusedOverhead',
+      severity: 'red',
+      confidence: 'high',
+      modName: 'CalamityVanities',
+      headline: 'CalamityVanities: 2.14 ms/t · 0 interactions across 6 runs (8.2h)',
+      summary: 'Top hook: CalValSystem.PostUpdateEverything · est. +7.2 FPS if removed. Safe removal candidate if you aren\'t using its content.',
+      evidence: 'Archetype=Content (1,120 registered entries); 0 items/NPCs/biomes/bosses touched across 6 runs (29,520s); avg=2.14 ms/t.',
+    },
+    {
+      id: 'interact-co-spike-MagicStorage-RecipeBrowser',
+      category: 'Interactions',
+      severity: 'orange',
+      confidence: 'high',
+      modName: 'MagicStorage',
+      headline: 'MagicStorage + RecipeBrowser co-spiked on 11 lag events',
+      summary: 'Co-spiked on 11 ticks (3.4× baseline) during crafting/storage lookups.',
+      evidence: 'Kind=co-spike; pair=(MagicStorage, RecipeBrowser); strength=3.40; samples=11.',
+    },
+    {
+      id: 'regression-prev',
+      category: 'Interactions',
+      severity: 'amber',
+      confidence: 'high',
+      modName: 'CalamityMod',
+      headline: 'Modlist change cut median FPS 60 → 51 (-15.0%)',
+      summary: 'Changes since previous session: +StarsAbove, ↑CalamityMod 2.0.4→2.0.5. Frame time rose 12.1 → 14.2 ms.',
+      evidence: 'Prev=20261205-210000-prev0002 (93 mods); Cur=20261206-141000-live0001 (94 mods); Δframe=+17.4%.',
+    },
+  ],
+  totalFindings: 6,
+  timelineMinutes: MOCK_TIMELINE,
+  recentStalls: [
+    { id: 3, secondOffset: 1860, durationMs: 410, gcPauseMs: 392, cause: 'GC', context: 'Hallow · Day', culprits: [{ modName: 'MagicStorage', ms: 0, allocKb: 8420 }, { modName: 'CalamityMod', ms: 0, allocKb: 2110 }] },
+    { id: 2, secondOffset: 1265, durationMs: 290, gcPauseMs: 0, cause: 'Freeze', context: 'Boss (Supreme Calamitas)', culprits: [{ modName: 'CalamityMod', ms: 241.5, allocKb: 420 }, { modName: 'InfernumMode', ms: 34.2, allocKb: 90 }] },
+    { id: 1, secondOffset: 724, durationMs: 345, gcPauseMs: 320, cause: 'GC', context: 'Forest · Day', culprits: [{ modName: 'MagicStorage', ms: 0, allocKb: 6910 }, { modName: 'CalamityVanities', ms: 0, allocKb: 1420 }] },
+  ],
+};
+
+export const MOCK_MODS_RESPONSE: ModsResponse = {
+  isLive: true,
+  sessionId: MOCK_OVERVIEW.sessionId,
+  modCount: MOCK_MODS.length,
+  mods: MOCK_MODS,
+  interactions: [
+    { modA: 'MagicStorage', modB: 'RecipeBrowser', kind: 'co-spike', strength: 3.4, count: 11, detail: 'Co-spiked on 11 ticks (3.4× baseline)' },
+    { modA: 'InfernumMode', modB: 'CalamityMod', kind: 'nested-call', strength: 0.42, count: 14280, detail: 'InfernumMode invoked CalamityMod 14,280× (0.42 ms/t)' },
+    { modA: 'CalamityMod', modB: 'FargosSouls', kind: 'cross-session', strength: 2.3, count: 4, detail: 'CalamityMod runs 2.3× heavier when FargosSouls is enabled (4.82 vs 2.10 ms/t)' },
+  ],
+};
+
+export const MOCK_INSIGHTS_RESPONSE: InsightsResponse = {
+  isLive: true,
+  sessionId: MOCK_OVERVIEW.sessionId,
+  warming: false,
+  totalCount: 6,
+  hiddenCount: 1,
+  insights: [
+    ...MOCK_OVERVIEW.topFindings!,
+    {
+      id: 'unused-ThoriumMod',
+      category: 'UnusedOverhead',
+      severity: 'red',
+      confidence: 'high',
+      modName: 'ThoriumMod',
+      headline: 'ThoriumMod: 0.94 ms/t · 0 interactions across 6 runs (8.2h)',
+      summary: 'Top hook: ThoriumWorld.PostUpdateEverything. Safe removal candidate if you aren\'t using its content.',
+      evidence: 'Archetype=Content (2,940 registered entries); 0 items/NPCs/biomes/bosses touched across 6 runs.',
+    },
+    {
+      id: 'gc-MagicStorage',
+      category: 'LagAndMemory',
+      severity: 'orange',
+      confidence: 'high',
+      modName: 'MagicStorage',
+      headline: 'MagicStorage drove 2 GC pauses (worst 410 ms)',
+      summary: 'Top managed memory allocator in the 1-second window before garbage-collection freezes (~7,665 KB/s burst).',
+      evidence: 'GCStalls=2; top60TickAllocator=MagicStorage; worstPause=410.0 ms.',
+    },
+    {
+      id: 'draw-InfernumMode',
+      category: 'LagAndMemory',
+      severity: 'info',
+      confidence: 'high',
+      modName: 'InfernumMode',
+      headline: 'InfernumMode is render-bound (66% in Draw · 0.41 ms/t)',
+      summary: 'Most of this mod\'s cost happens during screen drawing rather than world simulation.',
+      evidence: 'Draw=0.41 ms/t vs Update=0.21 ms/t (66.1% draw).',
+    },
+  ],
+};
+
+export const MOCK_HEALTH_RESPONSE: HealthResponse = {
+  health: {
+    healthy: true,
+    degradedReason: null,
+    matchedLoaderCount: 214,
+    skippedLoaderCount: 0,
+    matchedLoaders: ['SystemLoader.PreUpdateEntities', 'NPCLoader.AI', 'ItemLoader.UpdateInventory', 'TileLoader.PreDraw'],
+    skippedLoaders: [],
+    onDetourCount: 38,
+    modCallCount: 12,
+    activeLazyHookCount: 418,
+    installRamDeltaMb: 9.4,
+    installDurationMs: 142.3,
+    harvestUsPerTick: 48.2,
+    probeCallsPerTick: 1842,
+    rssMb: 3240,
+  },
+  memory: {
+    workingSetMb: 3240,
+    managedHeapMb: 3128,
+    slopeMbPerHour: 18.4,
+    startHeapMb: 2910,
+    minHeapMb: 2890,
+    peakHeapMb: 3145,
+    sampleCount: 42,
+    reloadLeakSuspected: false,
+    lastReloadDeltaMb: 4.1,
+  },
+  savedSessionCount: 14,
+  storageBytes: 712_400,
+  storageDir: '~/Library/Application Support/Terraria/tModLoader/PerformanceProfiler',
+};
+
+export const MOCK_SESSIONS_RESPONSE: SessionsResponse = {
+  totalBytes: 712_400,
+  sessions: [
+    { sessionId: '20261206-141000-live0001', startedUtc: '2026-12-06T14:10:00Z', durationSeconds: 4320, worldName: 'CalamityDeath', modCount: 94, medianFps: 58.2, avgFrameMs: 14.2, stallCount: 3, cleanExit: false, isLive: true, fileBytes: 0 },
+    { sessionId: '20261205-210000-prev0002', startedUtc: '2026-12-05T21:00:00Z', durationSeconds: 7500, worldName: 'CalamityDeath', modCount: 93, medianFps: 59.8, avgFrameMs: 12.1, stallCount: 1, cleanExit: true, isLive: false, fileBytes: 54200 },
+    { sessionId: '20261204-193000-crsh0003', startedUtc: '2026-12-04T19:30:00Z', durationSeconds: 2640, worldName: 'CalamityDeath', modCount: 93, medianFps: 54.1, avgFrameMs: 15.8, stallCount: 6, cleanExit: false, isLive: false, fileBytes: 41800 },
+  ],
+};
+
+export const MOCK_DIFF_RESPONSE: ModlistDiffResponse = {
+  sessionAId: '20261205-210000-prev0002',
+  sessionBId: '20261206-141000-live0001',
+  fpsA: 59.8,
+  fpsB: 58.2,
+  fpsDeltaPct: -2.7,
+  frameMsA: 12.1,
+  frameMsB: 14.2,
+  frameMsDeltaPct: 17.4,
+  ramA: 2980,
+  ramB: 3240,
+  changes: [
+    { name: 'CalamityMod', change: 'updated', oldVersion: '2.0.4', newVersion: '2.0.5', oldAvgMs: 4.02, newAvgMs: 4.82, deltaMs: 0.80 },
+    { name: 'StarsAbove', change: 'added', oldVersion: null, newVersion: '2.1.4', oldAvgMs: 0, newAvgMs: 0.54, deltaMs: 0.54 },
+    { name: 'OldLightMod', change: 'removed', oldVersion: '1.1.0', newVersion: null, oldAvgMs: 0.41, newAvgMs: 0, deltaMs: -0.41 },
+  ],
+};
+
+export function getMockModDetail(modName: string): ModDetailResponse {
+  const m = MOCK_MODS.find((x) => x.name === modName) ?? MOCK_MODS[0];
+  return {
+    mod: {
+      ...m,
+      idleAvgMs: Number((m.avgMs * 0.65).toFixed(2)),
+      bossAvgMs: Number((m.avgMs * 2.15).toFixed(2)),
+      usage: {
+        itemsHeldTicks: m.sessionInteractions > 0 ? Math.floor(m.sessionInteractions * 0.5) : 0,
+        equippedTicks: m.sessionInteractions > 0 ? Math.floor(m.sessionInteractions * 0.3) : 0,
+        biomeTicks: m.sessionInteractions > 0 ? Math.floor(m.sessionInteractions * 0.15) : 0,
+        itemsCreated: m.sessionInteractions > 0 ? 48 : 0,
+        npcsSpawned: m.sessionInteractions > 0 ? 112 : 0,
+        npcsKilled: m.sessionInteractions > 0 ? 34 : 0,
+        bossesFought: m.name === 'CalamityMod' ? 2 : 0,
+        buffsApplied: m.sessionInteractions > 0 ? 19 : 0,
+        uiTicks: m.archetype === 'Utility' ? m.sessionInteractions : 0,
+      },
+      topHooks: [
+        { name: `${m.name}System.PostUpdateEverything`, avgMs: Number((m.avgMs * 0.48).toFixed(2)), calls: 43200 },
+        { name: `${m.name}GlobalNPC.AI`, avgMs: Number((m.avgMs * 0.28).toFixed(2)), calls: 312400 },
+        { name: `${m.name}GlobalItem.UpdateInventory`, avgMs: Number((m.avgMs * 0.14).toFixed(2)), calls: 98100 },
+        { name: `On.Main.DoDraw (${m.name})`, avgMs: Number((m.avgMs * 0.10).toFixed(2)), calls: 41800 },
+      ],
+    },
+    sparkline: [
+      { sessionId: 's1', date: '2026-12-01', avgMs: Number((m.avgMs * 0.82).toFixed(2)), version: m.version },
+      { sessionId: 's2', date: '2026-12-02', avgMs: Number((m.avgMs * 0.88).toFixed(2)), version: m.version },
+      { sessionId: 's3', date: '2026-12-04', avgMs: Number((m.avgMs * 0.94).toFixed(2)), version: m.version },
+      { sessionId: 's4', date: '2026-12-05', avgMs: Number((m.avgMs * 0.91).toFixed(2)), version: m.version },
+      { sessionId: 's5', date: '2026-12-06', avgMs: m.avgMs, version: m.version },
+    ],
+    insights: MOCK_INSIGHTS_RESPONSE.insights.filter((i) => i.modName === m.name),
+    interactions: MOCK_MODS_RESPONSE.interactions.filter((x) => x.modA === m.name || x.modB === m.name),
+  };
+}
+
+export function getMockStallDetail(id: number): StallDetailResponse {
+  const s = MOCK_OVERVIEW.recentStalls?.find((x) => x.id === id) ?? MOCK_OVERVIEW.recentStalls![0];
+  return { stall: s, altTabsIgnored: 2 };
+}

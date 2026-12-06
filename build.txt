@@ -1,5 +1,6 @@
 displayName = Performance Profiler
 author = Capataina
-version = 0.35.0
-buildIgnore = .git\*, .gitignore, *.md, design\*, context\*, bin\*, obj\*, .vs\*, .DS_Store, Tests\*, .claude\*, tools\*, .od-skills\*
-dllReferences = LiteDB
+version = 1.0.0
+side = NoSync
+homepage = https://capataina.dev/performance-profiler
+buildIgnore = .git\*, .gitignore, .github\*, *.md, description_workshop.txt, justfile, bin\*, obj\*, .vs\*, .DS_Store, Tests\*, tools\*, frontend\*

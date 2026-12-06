@@ -1,9 +1,13 @@
-Performance Profiler answers the question every big modlist raises: what is each mod actually costing you, and what are you getting for it?
+See which mods are lagging your Terraria world — and which ones aren't worth keeping.
 
-It measures every mod's per-tick CPU (split into update-phase vs draw-phase work), allocations, and RAM footprint through read-only instrumentation of the hooks tModLoader itself exposes, then serves a local browser dashboard (press F9): live frame health that reads honestly even during slow-motion, per-mod cost rankings, spike and stall forensics with causes (an alt-tab is never counted as a stall), engagement tracking, a session timeline, cross-session lifetime statistics, and an insights feed whose findings are descriptive, never prescriptive - every number says what was measured, nothing tells you what to remove.
+Performance Profiler tracks your modlist in the background and opens a live browser dashboard (press F9 or open ModConfig) with clear, actionable insights:
+- Spots heavy mods you barely touch across your playthrough so you know what's safe to cut
+- Ranks every mod's real FPS, CPU (Update vs Draw), allocation churn, and RAM cost
+- Pinpoints what actually caused freezes, GC pauses, and stutters (never blames alt-tabs)
+- Compares modlist changes across sessions and exports a 1-file HTML report for sharing
 
-Also: a self-contained HTML session report you can keep or share (one file, no game needed), per-feature settings through the standard Mod Config menu (every heavy feature has a slider, defaults are the full experience), and a Self tab where the profiler measures its own cost with the same rigour it applies to everyone else.
+Safe & local-only: read-only (never edits saves or gameplay), zero telemetry, MIT open source.
+Setup: Enable mod -> load a world -> press F9.
 
-Read-only instrumentation: no save changes, no game-behaviour changes, no network beyond the local dashboard, no telemetry leaving your machine. If the loader's internals ever drift from what the profiler can verify, it disables itself cleanly rather than risk your run.
-
-Status: late pre-release (v0.35). Feature-complete core; runtime hardening toward the first public release.
+Website & preview: https://capataina.dev/performance-profiler
+Source & issues: https://github.com/Capataina/TerrariaPerformanceProfilerMod

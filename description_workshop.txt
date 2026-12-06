@@ -1,0 +1,31 @@
+[h1]Performance Profiler[/h1]
+[b]Find out which mods are lagging your world — and which heavy ones you aren't even using.[/b]
+
+Press [b]F9[/b] in-game (or click the button in ModConfig) to open a live dashboard in your browser. Instead of dumping raw telemetry on you, it tracks both [b]performance cost[/b] and [b]how much you actually interact with each mod[/b] over your playthrough — so if a content mod has sat untouched across sessions while eating your FPS, it tells you straight.
+
+[url=https://capataina.dev/performance-profiler]Website & Live Preview[/url] · [url=https://github.com/Capataina/TerrariaPerformanceProfilerMod]GitHub (Open Source / MIT)[/url]
+
+[hr][/hr]
+[h2]What it shows you[/h2]
+[list]
+[*][b]Actionable Modlist Insights[/b] — Flags expensive content mods you barely touch (while protecting QoL/utility mods), spots mods that co-spike or call heavily into each other, and catches FPS regressions after modlist edits.
+[*][b]Per-Mod CPU, Allocs & RAM[/b] — Clean Update vs. Draw split, top 5 heaviest hooks per mod, allocation churn, and tModLoader RAM estimates inside a single sortable view.
+[*][b]Lag Spike & Freeze Forensics[/b] — Catches GC pauses, main-thread freezes, and slow-motion boss fights (automatically ignoring alt-tabs and OS sleep) with the exact culprits at the worst tick.
+[*][b]Session Library, A/B Diff & HTML Export[/b] — Browse past runs (including crashes), compare any two modlists side by side, and export a 1-file self-contained HTML report for Discord or Reddit troubleshooting.
+[/list]
+
+[h2]Setup[/h2]
+[olist]
+[*]Subscribe, enable the mod in tModLoader, and reload.
+[*]Load any world and press [b]F9[/b] (or open ModConfig -> Live Browser Dashboard).
+[/olist]
+[i]Tip: Terraria pauses when you alt-tab in Single Player. Keep the dashboard on a second monitor, or use Multiplayer -> Host & Play to browse live while playing solo.[/i]
+
+[hr][/hr]
+[h2]Lightweight & Safe by Design[/h2]
+[list]
+[*][b]Minimal footprint[/b] — Instruments tModLoader's central loader doorways (~120 hooks total, not tens of thousands), staying lightweight even on 100+ mod packs.
+[*][b]Read-only[/b] — Never edits save files or alters gameplay.
+[*][b]100% local[/b] — Serves only on localhost (127.0.0.1) and stores small capped JSON summaries (~2–4 MB max). Zero telemetry, zero uploads.
+[*][b]Open source (MIT)[/b] — Inspect the code or report issues on [url=https://github.com/Capataina/TerrariaPerformanceProfilerMod]GitHub[/url].
+[/list]

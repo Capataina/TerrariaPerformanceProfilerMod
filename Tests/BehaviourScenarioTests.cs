@@ -1,0 +1,209 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using PerformanceProfiler.Data;
+using PerformanceProfiler.Data.Primitives;
+using PerformanceProfiler.Insights;
+using PerformanceProfiler.Storage;
+using Xunit;
+
+namespace PerformanceProfiler.Tests;
+
+public sealed class BehaviourScenarioTests
+{
+    [Fact]
+    public void CpuAndVanillaResidualParity_SumsMatchRealFrameWithinTolerance()
+    {
+        var collector = new MetricCollector();
+        collector.Reset(new[] { "CalModA", "CalModIdle", "PerformanceProfiler" }, selfModId: 2);
+
+        TickFrame frame = collector.RecordSyntheticTick(
+            tickIndex: 1,
+            secondOffset: 1,
+            realFrameMs: 16.0,
+            cpuDeltaMs: 16.0,
+            gcDeltaMs: 0,
+            gen2Delta: 0,
+            focusHeld: true,
+            bossActive: false,
+            contextLabel: "Forest · Day",
+            perModUpdateMs: new[] { 3.0, 0.0, 0.05 },
+            perModDrawMs: new[] { 1.0, 0.0, 0.0 },
+            perModAllocBytes: new long[] { 500_000, 0, 0 });
+
+        Assert.Equal(4.0, frame.AttributedModMs, 3);
+        Assert.Equal(12.0, frame.UnattributedMs, 3);
+        Assert.Equal(frame.RealFrameMs, frame.AttributedModMs + frame.UnattributedMs, 3);
+        Assert.Equal(0.0, collector.GetModAvgTotalMs(1), 4); // Quiet mod absorbs zero neighbor time.
+    }
+
+    [Fact]
+    public void UnusedHeavyMod_FlagsUnusedContentMod_ProtectsUtilityAndWarming()
+    {
+        var pastRun = MakeSession("s1", durationSec: 1800, mods: new[]
+        {
+            MakeMod("UnusedContent", "Content", avgMs: 2.1, interactions: 0, roster: 400),
+            MakeMod("RecipeBrowser", "Utility", avgMs: 0.6, interactions: 0, roster: 0),
+            MakeMod("ActiveMod", "Content", avgMs: 3.0, interactions: 500, roster: 800)
+        });
+
+        // Warming guard (S20): < 60s emits zero findings.
+        var warmingDoc = MakeSession("s-warm", durationSec: 30, mods: pastRun.Mods);
+        Assert.Empty(InsightsEngine.Evaluate(warmingDoc, new[] { pastRun }, consecutiveSlowTicks: 0));
+
+        // Mature session: flags UnusedContent as Red, NEVER flags RecipeBrowser (Utility) or ActiveMod.
+        var current = MakeSession("s2", durationSec: 900, avgFrameMs: 20.0, medianFps: 50.0, mods: pastRun.Mods);
+        List<InsightDto> findings = InsightsEngine.Evaluate(current, new[] { pastRun }, consecutiveSlowTicks: 0);
+
+        InsightDto? unused = findings.FirstOrDefault(f => f.Id == "unused-UnusedContent");
+        Assert.NotNull(unused);
+        Assert.Equal("red", unused!.Severity);
+        Assert.Contains("0 interactions across 2 runs", unused.Headline);
+        Assert.Contains("FPS if removed", unused.Summary);
+
+        Assert.DoesNotContain(findings, f => f.ModName == "RecipeBrowser");
+        Assert.DoesNotContain(findings, f => f.Id == "unused-ActiveMod");
+    }
+
+    [Fact]
+    public void Stalls_ClassifiesGcAndFreeze_IgnoresAltTabSuspend()
+    {
+        var collector = new MetricCollector();
+        collector.Reset(new[] { "AllocHog", "FreezeMod" }, selfModId: -1);
+
+        // Seed 60 ticks of heavy allocations from AllocHog.
+        for (int t = 0; t < 60; t++)
+        {
+            collector.RecordSyntheticTick(
+                t, t / 60, 16.0, 16.0, 0, 0, true, false, "Forest · Day",
+                new[] { 1.0, 0.2 }, new[] { 0.0, 0.0 }, new long[] { 600_000, 1_000 });
+        }
+
+        // 1. 400 ms Gen2 GC pause -> must classify GC and blame AllocHog.
+        collector.RecordSyntheticTick(
+            61, 2, 400.0, 380.0, 360.0, gen2Delta: 1, true, false, "Forest · Day",
+            new[] { 1.0, 0.2 }, new[] { 0.0, 0.0 }, new long[] { 0, 0 });
+
+        // 2. 300 ms main-thread freeze with focus held -> Freeze blaming FreezeMod.
+        collector.RecordSyntheticTick(
+            62, 3, 16.0, 16.0, 0, 0, true, false, "Boss (EoL)",
+            new[] { 0.5, 18.0 }, new[] { 0.0, 0.0 }, new long[] { 0, 0 });
+        collector.RecordSyntheticTick(
+            63, 4, 300.0, 290.0, 0, 0, true, false, "Boss (EoL)",
+            new[] { 0.5, 18.0 }, new[] { 0.0, 0.0 }, new long[] { 0, 0 });
+
+        // 3. 6,000 ms unfocused alt-tab (low CPU) -> ProcessSuspended ignored (0 stalls added).
+        collector.RecordSyntheticTick(
+            64, 10, 6000.0, 15.0, 0, 0, focusHeld: false, false, "Forest · Day",
+            new[] { 0.1, 0.1 }, new[] { 0.0, 0.0 }, new long[] { 0, 0 });
+
+        // 4. 6,000 ms focused active-CPU freeze -> genuine MainThreadFreeze (NOT discarded as alt-tab!).
+        collector.RecordSyntheticTick(
+            65, 17, 6000.0, 5800.0, 0, 0, focusHeld: true, false, "Boss (EoL)",
+            new[] { 1.0, 5500.0 }, new[] { 0.0, 0.0 }, new long[] { 0, 0 });
+
+        Assert.Equal(3, collector.Stalls.TotalStallCount);
+        Assert.Equal(1, collector.Stalls.GcStallCount);
+        Assert.Equal(2, collector.Stalls.FreezeStallCount);
+        Assert.Equal(1, collector.Stalls.AltTabsIgnoredCount);
+
+        StallEvent[] stalls = collector.Stalls.SnapshotStalls();
+        StallEvent gcEvt = stalls.Single(s => s.Cause == StallCause.MajorGc);
+        Assert.Equal("AllocHog", gcEvt.Culprits[0].ModName);
+        Assert.All(stalls.Where(s => s.Cause == StallCause.MainThreadFreeze), s => Assert.Equal("FreezeMod", s.Culprits[0].ModName));
+    }
+
+    [Fact]
+    public void CoSpikes_DetectsSimultaneousSurge_IgnoresSteadyHighBossLoad()
+    {
+        var spikes = new SpikeDetector();
+        spikes.Reset(3);
+        string[] names = { "MagicStorage", "RecipeBrowser", "SteadyBossMod" };
+        double[] baseline = { 0.4, 0.3, 4.0 };
+        double[] alloc = { 10, 10, 10 };
+
+        // 5 shared spike ticks where MagicStorage & RecipeBrowser both surge >4x baseline,
+        // while SteadyBossMod stays at 1.1x its normal high cost.
+        for (int t = 1; t <= 5; t++)
+        {
+            spikes.OnTick(
+                t * 60, t, frameMs: 65.0, baselineFrameMs: 14.0, "Forest · Day",
+                perModMs: new[] { 2.5, 1.8, 4.4 },
+                perModBaselineMs: baseline,
+                perModAllocKb: alloc,
+                names, selfModId: -1);
+        }
+
+        CoSpikePair[] pairs = spikes.SnapshotCoSpikes(minSharedSpikes: 3);
+        Assert.Single(pairs);
+        Assert.Equal(0, pairs[0].ModA);
+        Assert.Equal(1, pairs[0].ModB);
+        Assert.Equal(5, pairs[0].SharedSpikeCount);
+    }
+
+    [Fact]
+    public void HeapLeakGuard_FiresOnSteadyClimb_IgnoresTemporaryBossSpike()
+    {
+        // Steady climb: 2000 -> 2600 MB (+120 MB/hr over 10 min) -> must fire.
+        var leakingMinutes = Enumerable.Range(0, 10)
+            .Select(i => new TimelineMinuteDto(i, 58, 15, 10, 5, 2000 + i * 65, "Forest", null, 0, 0, "ModA"))
+            .ToList();
+        var leakingDoc = MakeSession("leak", 600, ramStart: 2000, ramEnd: 2585, ramSlope: 390, minutes: leakingMinutes);
+        var leakFindings = InsightsEngine.Evaluate(leakingDoc, Array.Empty<SessionDocument>(), 0);
+        Assert.Contains(leakFindings, f => f.Id == "heap-leak");
+
+        // Temporary spike that GC'd back down: 2000 -> 2500 -> 2010 MB -> must NOT fire.
+        double[] spikeCurve = { 2000, 2010, 2020, 2480, 2520, 2400, 2050, 2010, 2005, 2010 };
+        var temporaryMinutes = spikeCurve
+            .Select((ram, i) => new TimelineMinuteDto(i, 58, 15, 10, 5, ram, "Forest", "Boss", 0, 0, "ModA"))
+            .ToList();
+        var tempDoc = MakeSession("temp", 600, ramStart: 2000, ramEnd: 2010, ramSlope: 5, minutes: temporaryMinutes);
+        var tempFindings = InsightsEngine.Evaluate(tempDoc, Array.Empty<SessionDocument>(), 0);
+        Assert.DoesNotContain(tempFindings, f => f.Id == "heap-leak");
+    }
+
+    private static ModSessionDto MakeMod(string name, string archetype, double avgMs, long interactions, int roster) => new()
+    {
+        Name = name,
+        DisplayName = name,
+        Version = "1.0.0",
+        Archetype = archetype,
+        AvgMs = avgMs,
+        UpdateMs = avgMs * 0.7,
+        DrawMs = avgMs * 0.3,
+        SharePct = 20.0,
+        RosterTotal = roster,
+        Usage = new ModUsageDto { ItemsHeldTicks = interactions }
+    };
+
+    private static SessionDocument MakeSession(
+        string id,
+        int durationSec,
+        double avgFrameMs = 14.0,
+        double medianFps = 58.0,
+        double ramStart = 2000,
+        double ramEnd = 2020,
+        double ramSlope = 0,
+        IEnumerable<ModSessionDto>? mods = null,
+        List<TimelineMinuteDto>? minutes = null) => new()
+    {
+        SessionId = id,
+        StartedUtc = DateTime.UtcNow,
+        UpdatedUtc = DateTime.UtcNow,
+        DurationSeconds = durationSec,
+        WorldName = "TestWorld",
+        CleanExit = true,
+        ModlistHash = "h1",
+        ModlistVersionHash = "v1",
+        Mods = mods?.ToList() ?? new List<ModSessionDto>(),
+        TimelineMinutes = minutes ?? new List<TimelineMinuteDto>(),
+        Summary = new SessionSummaryDto
+        {
+            MedianFps = medianFps,
+            AvgFrameMs = avgFrameMs,
+            RamStartMb = ramStart,
+            RamEndMb = ramEnd,
+            RamSlopeMbPerHr = ramSlope
+        }
+    };
+}

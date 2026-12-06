@@ -1,336 +1,355 @@
-#nullable enable
-
 using System;
 using System.Collections.Generic;
-using PerformanceProfiler.Insights.Detectors;
-using PerformanceProfiler.Insights.Drivers;
-using PerformanceProfiler.Insights.ReferenceFrames;
-using PerformanceProfiler.Insights.Shared;
+using System.Linq;
+using PerformanceProfiler.Storage;
 
-using PerformanceProfiler.Profiling;
-using PerformanceProfiler.Profiling.Events;
-using PerformanceProfiler.Data.Detectors;
-using PerformanceProfiler.Data.Aggregators;
-using PerformanceProfiler.Data.Aggregators.Segments;
-using PerformanceProfiler.Data.Stats;
-using PerformanceProfiler.Persistence.Streams;
-using PerformanceProfiler.Data.Collectors;
-using PerformanceProfiler.Persistence;
-using PerformanceProfiler.Persistence.Records;
 namespace PerformanceProfiler.Insights;
 
 /// <summary>
-/// Owns the detector roster and the live <see cref="InsightStore"/>. The
-/// host (typically the InsightsTab's <c>Tick</c> path or a future
-/// 1 Hz scheduler) calls <see cref="Evaluate"/> to drive a pass; the engine
-/// runs every available detector, gathers their emitted records, and
-/// submits them to the store. Gated detectors register themselves but
-/// short-circuit in <c>Evaluate</c>; the engine surfaces their gate strings
-/// via <see cref="GatedDetectors"/>.
-///
-/// <para>
-/// One <see cref="InsightsEngine"/> exists per session. It is wired through
-/// <see cref="ProfilerSystem"/> (or accessed from the InsightsTab as a
-/// singleton-of-process) so the overlay can read live records without
-/// dragging instrumentation hooks through the UI layer.
-/// </para>
+/// 9 focused, high-signal actionable intelligence detectors with warming (S20) and QoL (S11) guards.
+/// Pure C#: takes live SessionDocument + historical SessionDocuments and emits grouped findings
+/// with plain-English headlines and structured statistical evidence.
 /// </summary>
-public sealed class InsightsEngine
+public static class InsightsEngine
 {
-    /// <summary>
-    /// Process-wide engine reference, lazily created on first read. Owned by
-    /// whichever subsystem touches it first (typically the InsightsTab); both
-    /// the player overlay and the agent-readable session JSON read through
-    /// this so the two surfaces never see different record sets. Cleared by
-    /// <see cref="ProfilerSystem"/> at world unload to drop session state.
-    /// </summary>
-    private static InsightsEngine? _shared;
-    public static InsightsEngine? Shared
+    public const int WarmingSeconds = 60;
+    public const int LiveUnusedWarmingSeconds = 300; // 5 min before preliminary live unused verdict
+
+    public static List<InsightDto> Evaluate(
+        SessionDocument current,
+        IReadOnlyList<SessionDocument> history,
+        int consecutiveSlowTicks)
     {
-        get => System.Threading.Volatile.Read(ref _shared);
-        set => System.Threading.Volatile.Write(ref _shared, value);
-    }
+        var findings = new List<InsightDto>();
 
-    /// <summary>
-    /// Returns the shared engine, lazily allocating it if needed. Uses
-    /// CompareExchange so two concurrent first-callers see the same
-    /// instance — Shared was previously a plain `??= ` which could
-    /// race two `new InsightsEngine()` allocations and have one of
-    /// them silently win the field write, orphaning the other.
-    /// </summary>
-    public static InsightsEngine GetOrCreateShared()
-    {
-        InsightsEngine? cur = System.Threading.Volatile.Read(ref _shared);
-        if (cur != null) return cur;
-        var candidate = new InsightsEngine();
-        var prior = System.Threading.Interlocked.CompareExchange(ref _shared, candidate, null);
-        return prior ?? candidate;
-    }
+        // Warming guard (S20): hold off insights during the first 60s so minute-1 calibration never screams false verdicts.
+        if (current.DurationSeconds < WarmingSeconds)
+            return findings;
 
-    private readonly List<IInsightDetector> _detectors;
-    private readonly InsightStore _store;
-    private readonly List<Insight> _scratch = new List<Insight>(16);
+        EvaluateUnusedHeavyMods(current, history, findings);
+        EvaluateModInteractions(current, findings);
+        EvaluateModlistRegression(current, history, findings);
+        EvaluatePeakSpikeCulprit(current, findings);
+        EvaluateGcPauseCulprit(current, findings);
+        EvaluateAllocationBurst(current, findings);
+        EvaluateHeapLeak(current, findings);
+        EvaluateSustainedSlowness(current, consecutiveSlowTicks, findings);
+        EvaluateDrawBoundMod(current, findings);
 
-    // Family-A relativity substrate, fed once per Evaluate (1 Hz, off-thread):
-    // per game-context per-mod cost distributions for the conditional-cost
-    // detector. Lazily sized on the first pass that has a mod table. Reusable
-    // scratch buffers keep the 1 Hz update allocation-light.
-    private ContextBaseline? _contextBaseline;
-    private TemporalBaseline? _temporalBaseline;
-    private readonly List<long> _activeBuckets = new List<long>(8);
-    private double[] _perModScratch = Array.Empty<double>();
-    private int _lastSpikeCount;
-    private static readonly HeapDriver _heapDriver = new HeapDriver();
-    private static readonly EntityCountDriver _entityDriver = new EntityCountDriver();
-
-    // Gated-pattern map is computed once at construction (detector roster is
-    // static). The previous shape rebuilt it per call from inside Draw, which
-    // ran 60×/sec and allocated a fresh Dictionary + List every frame.
-    private readonly Dictionary<string, List<string>> _gatedMap;
-    private readonly string _gatedLabel;
-
-    /// <summary>
-    /// Constructs the engine with the default detector roster: every pattern
-    /// in <see cref="PatternKey"/> represented, in-scope ones live and
-    /// gated ones registered as stubs.
-    /// </summary>
-    public InsightsEngine()
-    {
-        _store = new InsightStore();
-        _detectors = new List<IInsightDetector>
+        // Sort: red -> orange -> amber -> info, then high -> medium -> low.
+        findings.Sort((a, b) =>
         {
-            // In-scope detectors (data is available today).
-            new HotHookDominanceDetector(),
-            new AllocationBurstDetector(),
-            new FreeRemovalCandidateDetector(),
-            new PeakContributorToSpikeDetector(),
-            new GcPauseCulpritDetector(),
-            // Un-gated against the ContextBaseline reference frame (Wave 3 + Wave 5).
-            new ContextConditionalCostDetector(),
-            new ContextCorrelatedSpikeDetector(),
-            // Wave 5 family detectors: D (headroom), E (structure), C (distribution),
-            // B (behaviour over time, against the TemporalBaseline).
-            new FrameHeadroomDetector(),
-            // The level detector paired with FrameHeadroom (2026-07-07 honesty
-            // pass, X2): fires during sustained slow-motion, exactly when the
-            // headroom gate keeps FrameHeadroom silent.
-            new SustainedSlownessDetector(),
-            // Loop-anatomy (S01): names the mods whose cost sits in the draw
-            // phase — silent when the phase lanes are off in config.
-            new DrawBoundModDetector(),
-            new CostConcentrationDetector(),
-            new FrameJitterDetector(),
-            new HeapLeakDetector(),
-            new SustainedCostShiftDetector(),
-            new NewContributorDetector(),
+            int s = SeverityRank(a.Severity).CompareTo(SeverityRank(b.Severity));
+            if (s != 0) return s;
+            return ConfidenceRank(a.Confidence).CompareTo(ConfidenceRank(b.Confidence));
+        });
 
-            // Gated detectors (data not yet exposed; emit nothing today).
-            new HookFrequencyTailDetector(),
-
-            // v0.5 interaction-tracking detectors. The first two query the
-            // DB streams added in v0.5 (loadoutSnapshots, buffEvents,
-            // tickAggregatesWarm) and are available as soon as a world has
-            // been loaded; the third declares itself gated on
-            // cross-session loadout aggregation.
-            new LoadoutCorrelatedCostDetector(),
-            new EventConditionalCostDetector(),
-            new LoadoutCombinationCostDetector(),
-
-            // v0.7 segment-driven detectors. They consume SegmentStore via
-            // the ProfilerSystem singleton, so they're available the moment
-            // a world is loaded (the same gate the rest of the detectors use).
-            new SegmentOutlierDetector(),
-            new SegmentTopModDetector(),
-            new SegmentDeathCorrelationDetector(),
-        };
-
-        _gatedMap = BuildGatedMap(_detectors);
-        _gatedLabel = BuildGatedLabel(_gatedMap);
+        return findings;
     }
 
-    private static Dictionary<string, List<string>> BuildGatedMap(List<IInsightDetector> detectors)
+    // 1. Unused Heavy Mod (flagship feature + QoL/Utility S11 guard)
+    private static void EvaluateUnusedHeavyMods(
+        SessionDocument current,
+        IReadOnlyList<SessionDocument> history,
+        List<InsightDto> findings)
     {
-        var result = new Dictionary<string, List<string>>();
-        for (int i = 0; i < detectors.Count; i++)
+        double totalModMs = Math.Max(0.1, current.Mods.Where(m => !m.IsSelf).Sum(m => m.AvgMs));
+
+        foreach (ModSessionDto mod in current.Mods)
         {
-            IInsightDetector det = detectors[i];
-            if (!det.IsGated) continue;
-            string gate = det.GatedOn ?? "unknown";
-            if (!result.TryGetValue(gate, out List<string>? list))
+            if (mod.IsSelf) continue;
+
+            // QoL / Utility Guard (S11): Utility mods (0 registered items/NPCs/biomes) are NEVER flagged "Unused".
+            if (string.Equals(mod.Archetype, "Utility", StringComparison.OrdinalIgnoreCase))
             {
-                list = new List<string>(2);
-                result[gate] = list;
+                if (mod.AvgMs >= 1.5 && mod.SharePct >= 15.0)
+                {
+                    findings.Add(new InsightDto(
+                        Id: $"heavy-utility-{mod.Name}",
+                        Category: "UnusedOverhead",
+                        Severity: "amber",
+                        Confidence: "medium",
+                        ModName: mod.Name,
+                        Headline: $"{mod.Name}: {mod.AvgMs:0.00} ms/t utility overhead",
+                        Summary: $"Utility/QoL mod using {mod.SharePct:0.0}% of total mod CPU ({mod.UpdateMs:0.00} ms update, {mod.DrawMs:0.00} ms draw).",
+                        Evidence: $"Archetype=Utility (not flagged unused); avg={mod.AvgMs:0.00} ms/t, alloc={mod.AllocKbPerSec:0} KB/s."));
+                }
+                continue;
             }
-            list.Add(det.Pattern.ToString());
-        }
-        return result;
-    }
 
-    private static string BuildGatedLabel(Dictionary<string, List<string>> gated)
-    {
-        if (gated.Count == 0) return string.Empty;
-        var sb = new System.Text.StringBuilder("gated detectors waiting on: ");
-        bool first = true;
-        foreach (string key in gated.Keys)
-        {
-            if (!first) sb.Append(", ");
-            sb.Append(key);
-            first = false;
-        }
-        return sb.ToString();
-    }
+            // Content mod: aggregate engagement & cost across current + matching prior sessions.
+            long lifetimeInteractions = mod.Usage.TotalInteractions;
+            int runsSeen = 1;
+            int totalSeconds = current.DurationSeconds;
+            double weightedMsSum = mod.AvgMs * current.DurationSeconds;
 
-    /// <summary>The live + history store. Tabs and exporters read from here.</summary>
-    public InsightStore Store => _store;
-
-    // Cross-session insights (DB rework wave 4). Computed once at session start over the
-    // persisted rollup, NOT through the live store: they carry data-derived confidence
-    // (N sessions of evidence, not 1 Hz confirmations) and must persist for the whole
-    // session rather than expiring under the live store's TTL/eviction. The dashboard
-    // payload concatenates these with the live set.
-    private volatile IReadOnlyList<Insight> _crossSession = Array.Empty<Insight>();
-
-    /// <summary>The cross-session (LifetimeData) insights surfaced this session.</summary>
-    public IReadOnlyList<Insight> CrossSessionInsights => _crossSession;
-
-    /// <summary>Installs the cross-session insights computed at session start. Replaces any prior set.</summary>
-    public void SetCrossSessionInsights(IReadOnlyList<Insight>? insights)
-        => _crossSession = insights ?? Array.Empty<Insight>();
-
-    /// <summary>
-    /// The per-context per-mod cost baseline, accumulated across the session. Null
-    /// until the first <see cref="Evaluate"/> pass with a populated mod table. The
-    /// context detectors read it to compare a mod's in-context cost against its
-    /// out-of-context cost.
-    /// </summary>
-    public ContextBaseline? ContextBaseline => _contextBaseline;
-
-    /// <summary>The early-vs-late session baseline (Family B). Null until the first pass with a mod table.</summary>
-    public TemporalBaseline? TemporalBaseline => _temporalBaseline;
-
-    /// <summary>
-    /// Installs a pre-loaded context baseline (typically seeded with prior-session
-    /// data by <see cref="Persistence.CrossSessionStore"/>) before the first
-    /// evaluation, so this session accumulates on top of the lifetime total. A
-    /// no-op once a baseline already exists, so a late call cannot clobber
-    /// mid-session accumulation.
-    /// </summary>
-    public void SeedContextBaseline(ContextBaseline seeded)
-    {
-        _contextBaseline ??= seeded;
-    }
-
-    /// <summary>The full detector roster, including gated stubs. Used by the JSONL exporter.</summary>
-    public IReadOnlyList<IInsightDetector> Detectors => _detectors;
-
-    /// <summary>
-    /// Runs one detection pass against <paramref name="collector"/>'s current
-    /// state. Caller decides cadence; the InsightsTab calls this every frame
-    /// while the tab is active, which is well below the per-detector budget
-    /// because each detector reads already-smoothed accessors.
-    /// </summary>
-    public void Evaluate(MetricCollector collector, long nowTick, long sessionLengthTicks)
-    {
-        // Update the reference-frame substrate first so the detectors this pass
-        // compare against an up-to-date baseline.
-        UpdateContextBaseline(collector);
-
-        for (int i = 0; i < _detectors.Count; i++)
-        {
-            IInsightDetector det = _detectors[i];
-            if (det.IsGated || !det.IsAvailable(collector)) continue;
-            _scratch.Clear();
-            det.Evaluate(collector, nowTick, sessionLengthTicks, _scratch);
-            for (int j = 0; j < _scratch.Count; j++)
+            foreach (SessionDocument past in history)
             {
-                _store.Submit(_scratch[j], nowTick);
+                if (past.SessionId == current.SessionId || past.DurationSeconds < 60) continue;
+                ModSessionDto? pm = past.Mods.FirstOrDefault(x => x.Name == mod.Name);
+                if (pm is null) continue;
+                lifetimeInteractions += pm.Usage.TotalInteractions;
+                runsSeen++;
+                totalSeconds += past.DurationSeconds;
+                weightedMsSum += pm.AvgMs * past.DurationSeconds;
             }
+
+            double lifetimeAvgMs = weightedMsSum / Math.Max(1, totalSeconds);
+            bool isExpensive = lifetimeAvgMs >= 0.35 || (mod.AvgMs / totalModMs) >= 0.08;
+            if (!isExpensive || lifetimeInteractions > 0)
+                continue;
+
+            bool multiRunConfirmed = runsSeen >= 2 && totalSeconds >= 600;
+            bool livePreliminary = runsSeen == 1 && current.DurationSeconds >= LiveUnusedWarmingSeconds && mod.AvgMs >= 0.5;
+            if (!multiRunConfirmed && !livePreliminary)
+                continue;
+
+            double estFpsGain = EstimateFpsGain(current.Summary.AvgFrameMs, lifetimeAvgMs);
+            string hoursText = totalSeconds >= 3600 ? $"{totalSeconds / 3600.0:0.1}h" : $"{totalSeconds / 60}m";
+            string topHook = mod.TopHooks.Count > 0 ? $"Top hook: {mod.TopHooks[0].Name}" : "Always-on background hooks";
+            string gainText = estFpsGain >= 0.5 ? $" · est. +{estFpsGain:0.0} FPS if removed" : "";
+
+            findings.Add(new InsightDto(
+                Id: $"unused-{mod.Name}",
+                Category: "UnusedOverhead",
+                Severity: multiRunConfirmed && lifetimeAvgMs >= 0.8 ? "red" : "orange",
+                Confidence: multiRunConfirmed ? "high" : "medium",
+                ModName: mod.Name,
+                Headline: $"{mod.Name}: {lifetimeAvgMs:0.00} ms/t · 0 interactions across {runsSeen} {(runsSeen == 1 ? "run" : "runs")} ({hoursText})",
+                Summary: $"{topHook}{gainText}. Safe removal candidate if you aren't using its content.",
+                Evidence: $"Archetype=Content ({mod.RosterTotal} registered entries); 0 items/NPCs/biomes/bosses touched across {runsSeen} runs ({totalSeconds}s); avg={lifetimeAvgMs:0.00} ms/t."));
         }
-        _store.Tick(nowTick);
     }
 
-    /// <summary>
-    /// Folds this pass's per-mod cost into the per-context baseline. Runs at the
-    /// engine's 1 Hz off-thread cadence, so it adds no per-tick cost (Invariant 2).
-    /// Context buckets are derived from generic, vanilla-only surfaces (Invariant 5):
-    /// hardmode, any-boss-present, the active vanilla invasion, and the subworld —
-    /// modded weather/biome dimensions are not surfaces tML exposes, so the engine
-    /// conditions on vanilla context, which is an honest UI statement, not a hidden
-    /// gap.
-    /// </summary>
-    private void UpdateContextBaseline(MetricCollector collector)
+    // 2. Mod x Mod Interactions
+    private static void EvaluateModInteractions(SessionDocument current, List<InsightDto> findings)
     {
-        int modCount = PerModAttribution.ModCount;
-        int catCount = PerModAttribution.CategoryCount;
-        if (modCount <= 0 || catCount <= 0) return;
-        if (collector.History.Count == 0) return;
-
-        _contextBaseline ??= new ContextBaseline(modCount);
-        if (_perModScratch.Length < modCount) _perModScratch = new double[modCount];
-
-        IReadOnlyList<double> avg = collector.PerModCategoryAverageMs;
-        for (int m = 0; m < modCount; m++)
+        foreach (InteractionDto inter in current.Interactions.Take(3))
         {
-            _perModScratch[m] = ModMetrics.SumModCategories(avg, m, catCount);
+            string sev = inter.Kind == "co-spike" && inter.Count >= 5 ? "orange" : "amber";
+            string headline = inter.Kind switch
+            {
+                "co-spike" => $"{inter.ModA} + {inter.ModB} co-spiked on {inter.Count} lag events",
+                "nested-call" => $"{inter.ModA} → {inter.ModB} heavy cross-mod calls ({inter.Strength:0.00} ms/t)",
+                _ => $"{inter.ModA} runs {inter.Strength:0.0}× heavier alongside {inter.ModB}"
+            };
+
+            findings.Add(new InsightDto(
+                Id: $"interact-{inter.Kind}-{inter.ModA}-{inter.ModB}",
+                Category: "Interactions",
+                Severity: sev,
+                Confidence: inter.Count >= 5 ? "high" : "medium",
+                ModName: inter.ModA,
+                Headline: headline,
+                Summary: inter.Detail,
+                Evidence: $"Kind={inter.Kind}; pair=({inter.ModA}, {inter.ModB}); strength={inter.Strength:0.00}; samples={inter.Count}."));
         }
-
-        TickFrame latest = collector.History[collector.History.Count - 1];
-        EventContext ec = latest.Context;
-        _activeBuckets.Clear();
-        if (ec.Hardmode) _activeBuckets.Add(ContextBaseline.MakeBucket(DimHardmode, 1));
-        if (AnyBoss(in ec)) _activeBuckets.Add(ContextBaseline.MakeBucket(DimBoss, 1));
-        if (ec.VanillaInvasion != InvasionId.None)
-            _activeBuckets.Add(ContextBaseline.MakeBucket(DimInvasion, (int)ec.VanillaInvasion));
-        if (ec.SubworldKey != 0)
-            _activeBuckets.Add(ContextBaseline.MakeBucket(DimSubworld, ec.SubworldKey));
-
-        // The global per-mod distribution always updates; buckets update only when active.
-        var perMod = new System.ArraySegment<double>(_perModScratch, 0, modCount);
-        _contextBaseline.Observe(_activeBuckets, perMod);
-
-        // Attribute any spikes detected since the last pass to the active contexts, so
-        // ContextCorrelatedSpike can compare a context's spike share to its dwell share.
-        int spikeCount = collector.Spikes.Count;
-        int newSpikes = spikeCount - _lastSpikeCount;
-        if (newSpikes > 0) _contextBaseline.ObserveSpikes(newSpikes, _activeBuckets);
-        _lastSpikeCount = spikeCount;
-
-        // Feed the Family-B early/late baseline with the same per-mod cost plus the
-        // workload + heap driver dimensions, so the leak detector can control for
-        // entity count and the cost-shift detectors can compare late against early.
-        _temporalBaseline ??= new TemporalBaseline(modCount);
-        var input = new CollectorInsightInput(collector);
-        _temporalBaseline.Observe(_heapDriver.Sample(input), _entityDriver.Sample(input), perMod);
     }
 
-    // Context dimension ids (the byte of a ContextBaseline bucket). Stable so the
-    // emitted SubjectRef.ContextDim is self-describing.
-    internal const byte DimHardmode = 1;
-    internal const byte DimBoss     = 2;
-    internal const byte DimInvasion = 3;
-    internal const byte DimSubworld = 4;
-
-    private static bool AnyBoss(in EventContext ec)
+    // 3. Modlist Regression (A/B diff against previous substantial session)
+    private static void EvaluateModlistRegression(
+        SessionDocument current,
+        IReadOnlyList<SessionDocument> history,
+        List<InsightDto> findings)
     {
-        for (int i = 0; i < ec.Bosses.Count; i++)
+        SessionDocument? prev = history
+            .Where(h => h.SessionId != current.SessionId && h.DurationSeconds >= 60)
+            .OrderByDescending(h => h.StartedUtc)
+            .FirstOrDefault();
+
+        if (prev is null) return;
+        if (string.Equals(prev.ModlistVersionHash, current.ModlistVersionHash, StringComparison.Ordinal))
+            return;
+
+        ModlistDiffDto diff = ModlistDiff.Compare(prev, current);
+        if (diff.FpsDeltaPct > -12.0 && diff.FrameMsDeltaPct < 20.0)
+            return;
+
+        string diffSummary = string.Join(", ", diff.Changes.Take(3).Select(c => c.Change switch
         {
-            if (ec.Bosses[i] > 0) return true;
-        }
-        return false;
+            "added" => $"+{c.Name}",
+            "removed" => $"-{c.Name}",
+            "updated" => $"↑{c.Name} {c.OldVersion}→{c.NewVersion}",
+            _ => $"{c.Name} ({c.DeltaMs:+0.00;-0.00}ms)"
+        }));
+
+        findings.Add(new InsightDto(
+            Id: $"regression-{prev.SessionId}",
+            Category: "Interactions",
+            Severity: diff.FpsDeltaPct <= -20.0 ? "red" : "orange",
+            Confidence: "high",
+            ModName: diff.Changes.FirstOrDefault()?.Name,
+            Headline: $"Modlist change cut median FPS {diff.FpsA:0} → {diff.FpsB:0} ({diff.FpsDeltaPct:0.0}%)",
+            Summary: $"Changes since previous session: {diffSummary}. Frame time rose {diff.FrameMsA:0.0} → {diff.FrameMsB:0.0} ms.",
+            Evidence: $"Prev={prev.SessionId} ({prev.ModCount} mods); Cur={current.SessionId} ({current.ModCount} mods); Δframe={diff.FrameMsDeltaPct:+0.0;-0.0}%."));
     }
 
-    /// <summary>
-    /// Returns the set of gated detector names with their gate reasons.
-    /// Cached at construction; the detector roster is static so the map
-    /// never changes. Consumed by the JSONL exporter for the
-    /// <c>insights.gated</c> field.
-    /// </summary>
-    public IReadOnlyDictionary<string, List<string>> GatedPatterns() => _gatedMap;
+    // 4. Peak Spike Culprit
+    private static void EvaluatePeakSpikeCulprit(SessionDocument current, List<InsightDto> findings)
+    {
+        if (current.Summary.SpikeCount < 3) return;
+        ModSessionDto? top = current.Mods
+            .Where(m => !m.IsSelf && m.SpikeCount >= 3)
+            .OrderByDescending(m => m.SpikeCount)
+            .FirstOrDefault();
+        if (top is null) return;
 
-    /// <summary>
-    /// Pre-formatted "gated detectors waiting on: events, litedb" label.
-    /// Cached at construction so the InsightsTab's <c>Draw</c> can render
-    /// it without invoking Linq or string.Join per frame.
-    /// </summary>
-    public string GatedLabel => _gatedLabel;
+        double share = (top.SpikeCount / (double)current.Summary.SpikeCount) * 100.0;
+        if (share < 35.0) return;
+
+        findings.Add(new InsightDto(
+            Id: $"spike-{top.Name}",
+            Category: "LagAndMemory",
+            Severity: share >= 60.0 ? "orange" : "amber",
+            Confidence: top.SpikeCount >= 6 ? "high" : "medium",
+            ModName: top.Name,
+            Headline: $"{top.Name} caused {top.SpikeCount} of {current.Summary.SpikeCount} lag spikes ({share:0}%)",
+            Summary: $"Repeatedly led the worst frame-time spikes this run (avg {top.AvgMs:0.00} ms/t, boss avg {top.BossAvgMs:0.00} ms/t).",
+            Evidence: $"SpikeAttribution={top.SpikeCount}/{current.Summary.SpikeCount} ({share:0.0}%); spikes > max(50ms, 2.5x baseline)."));
+    }
+
+    // 5. GC Pause Culprit
+    private static void EvaluateGcPauseCulprit(SessionDocument current, List<InsightDto> findings)
+    {
+        var gcStalls = current.Stalls.Where(s => s.Cause == "GC" && s.Culprits.Count > 0).ToList();
+        if (gcStalls.Count == 0) return;
+
+        var byMod = gcStalls
+            .GroupBy(s => s.Culprits[0].ModName, StringComparer.Ordinal)
+            .OrderByDescending(g => g.Count())
+            .First();
+
+        double worstMs = byMod.Max(s => s.DurationMs);
+        double avgKb = byMod.Average(s => s.Culprits[0].AllocKb);
+        findings.Add(new InsightDto(
+            Id: $"gc-{byMod.Key}",
+            Category: "LagAndMemory",
+            Severity: worstMs >= 250.0 ? "red" : "orange",
+            Confidence: byMod.Count() >= 2 ? "high" : "medium",
+            ModName: byMod.Key,
+            Headline: $"{byMod.Key} drove {byMod.Count()} GC pause{(byMod.Count() == 1 ? "" : "s")} (worst {worstMs:0} ms)",
+            Summary: $"Top managed memory allocator in the 1-second window before garbage-collection freezes (~{avgKb:0} KB/s burst).",
+            Evidence: $"GCStalls={gcStalls.Count}; top60TickAllocator={byMod.Key}; worstPause={worstMs:0.0} ms."));
+    }
+
+    // 6. Allocation Burst
+    private static void EvaluateAllocationBurst(SessionDocument current, List<InsightDto> findings)
+    {
+        double totalAlloc = current.Mods.Where(m => !m.IsSelf).Sum(m => m.AllocKbPerSec);
+        if (totalAlloc < 400.0) return;
+
+        ModSessionDto? top = current.Mods
+            .Where(m => !m.IsSelf && m.AllocKbPerSec >= 350.0)
+            .OrderByDescending(m => m.AllocKbPerSec)
+            .FirstOrDefault();
+        if (top is null) return;
+
+        double share = (top.AllocKbPerSec / totalAlloc) * 100.0;
+        if (share < 35.0) return;
+
+        findings.Add(new InsightDto(
+            Id: $"alloc-{top.Name}",
+            Category: "LagAndMemory",
+            Severity: top.AllocKbPerSec >= 1500.0 ? "orange" : "amber",
+            Confidence: "high",
+            ModName: top.Name,
+            Headline: $"{top.Name} is allocating {top.AllocKbPerSec:0} KB/s ({share:0}% of mod churn)",
+            Summary: "High per-frame managed allocation rate triggers frequent garbage-collection stutters over long runs.",
+            Evidence: $"AllocRate={top.AllocKbPerSec:0.0} KB/s vs total={totalAlloc:0.0} KB/s ({share:0.0}%)."));
+    }
+
+    // 7. Heap Leak Guard (steady positive slope, not a temporary boss spike)
+    private static void EvaluateHeapLeak(SessionDocument current, List<InsightDto> findings)
+    {
+        if (current.TimelineMinutes.Count < 5) return;
+        double slope = current.Summary.RamSlopeMbPerHr;
+        double startMb = Math.Max(100.0, current.Summary.RamStartMb);
+        double ratio = current.Summary.RamEndMb / startMb;
+
+        // Verify the last third of the session stayed higher than the first third (rejects temporary spikes that GC'd back down).
+        int n = current.TimelineMinutes.Count;
+        int slice = Math.Max(1, n / 3);
+        double earlyAvg = current.TimelineMinutes.Take(slice).Average(m => m.RamMb);
+        double lateAvg = current.TimelineMinutes.Skip(n - slice).Average(m => m.RamMb);
+        if (lateAvg <= earlyAvg + 20.0) return;
+
+        if (slope >= 25.0 && ratio >= 1.15)
+        {
+            findings.Add(new InsightDto(
+                Id: "heap-leak",
+                Category: "LagAndMemory",
+                Severity: slope >= 100.0 ? "red" : "amber",
+                Confidence: n >= 10 ? "high" : "medium",
+                ModName: null,
+                Headline: $"Memory climbing +{slope:0} MB/hr across this session",
+                Summary: $"Managed heap grew {current.Summary.RamStartMb:0} → {current.Summary.RamEndMb:0} MB without dropping back. Restarting tModLoader reclaims it.",
+                Evidence: $"OLS slope=+{slope:0.1} MB/hr over {n} min; earlyMean={earlyAvg:0} MB, lateMean={lateAvg:0} MB."));
+        }
+    }
+
+    // 8. Sustained Slowness (<90% game speed for >= 30s)
+    private static void EvaluateSustainedSlowness(SessionDocument current, int consecutiveSlowTicks, List<InsightDto> findings)
+    {
+        if (consecutiveSlowTicks < 1800 && current.Summary.MedianFps >= 54.0)
+            return;
+        if (current.Summary.AvgFrameMs < 18.5)
+            return;
+
+        var top3 = current.Mods.Where(m => !m.IsSelf && m.AvgMs > 0.2).OrderByDescending(m => m.AvgMs).Take(3).ToList();
+        string culprits = top3.Count > 0 ? string.Join(", ", top3.Select(m => $"{m.Name} ({m.AvgMs:0.0}ms)")) : "vanilla/unattributed work";
+
+        findings.Add(new InsightDto(
+            Id: "sustained-slowness",
+            Category: "LagAndMemory",
+            Severity: current.Summary.MedianFps < 45.0 ? "red" : "orange",
+            Confidence: "high",
+            ModName: top3.FirstOrDefault()?.Name,
+            Headline: $"Game running in slow-motion ({current.Summary.MedianFps:0.0} FPS · {current.Summary.AvgFrameMs:0.0} ms/t)",
+            Summary: $"Exceeding the 16.7 ms 60 FPS frame budget. Heaviest contributors: {culprits}.",
+            Evidence: $"MedianFPS={current.Summary.MedianFps:0.1}; AvgFrame={current.Summary.AvgFrameMs:0.2} ms; VanillaResidual={current.Summary.VanillaResidualMs:0.2} ms."));
+    }
+
+    // 9. Draw-Bound Mod
+    private static void EvaluateDrawBoundMod(SessionDocument current, List<InsightDto> findings)
+    {
+        foreach (ModSessionDto mod in current.Mods)
+        {
+            if (mod.IsSelf || mod.AvgMs < 0.5) continue;
+            double drawShare = mod.DrawMs / Math.Max(0.01, mod.AvgMs);
+            if (drawShare < 0.60) continue;
+
+            findings.Add(new InsightDto(
+                Id: $"draw-bound-{mod.Name}",
+                Category: "LagAndMemory",
+                Severity: mod.DrawMs >= 2.0 ? "orange" : "info",
+                Confidence: "high",
+                ModName: mod.Name,
+                Headline: $"{mod.Name} is render-bound ({drawShare * 100:0}% in Draw · {mod.DrawMs:0.00} ms/t)",
+                Summary: "Most of this mod's cost happens during screen drawing rather than world simulation (check visual effects / lighting toggles).",
+                Evidence: $"Draw={mod.DrawMs:0.00} ms/t vs Update={mod.UpdateMs:0.00} ms/t ({drawShare * 100:0.0}% draw)."));
+        }
+    }
+
+    private static double EstimateFpsGain(double currentFrameMs, double modMs)
+    {
+        if (currentFrameMs <= 16.7) return 0; // Already capped at 60 FPS.
+        double curFps = Math.Min(60.0, 1000.0 / currentFrameMs);
+        double newFps = Math.Min(60.0, 1000.0 / Math.Max(16.667, currentFrameMs - modMs));
+        return Math.Max(0, newFps - curFps);
+    }
+
+    private static int SeverityRank(string s) => s switch
+    {
+        "red" => 0,
+        "orange" => 1,
+        "amber" => 2,
+        _ => 3
+    };
+
+    private static int ConfidenceRank(string c) => c switch
+    {
+        "high" => 0,
+        "medium" => 1,
+        _ => 2
+    };
 }
