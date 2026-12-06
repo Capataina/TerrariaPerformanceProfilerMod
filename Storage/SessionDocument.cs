@@ -85,8 +85,20 @@ public sealed record ModUsageDto
     public long UiTicks { get; init; }
 
     [JsonIgnore]
-    public long TotalInteractions =>
-        ItemsHeldTicks + EquippedTicks + BiomeTicks + ItemsCreated + NpcsKilled + BossesFought + BuffsApplied + UiTicks;
+    public long ContentInteractions =>
+        ItemsHeldTicks + EquippedTicks + BiomeTicks + ItemsCreated + NpcsKilled + BossesFought + BuffsApplied;
+
+    [JsonIgnore]
+    public long TotalInteractions => ContentInteractions + UiTicks;
+
+    /// <summary>
+    /// Returns engagement count appropriate for the mod's archetype: Utility mods count UI ticks,
+    /// while Content mods require real gameplay touches so passive HUD hooks never mask unused mods.
+    /// </summary>
+    public long InteractionsForArchetype(string archetype) =>
+        string.Equals(archetype, "Utility", StringComparison.OrdinalIgnoreCase)
+            ? TotalInteractions
+            : ContentInteractions;
 }
 
 public sealed record InteractionDto(
@@ -109,6 +121,18 @@ public sealed record TimelineMinuteDto(
     int Stalls,
     int Spikes,
     string? TopMod);
+
+public sealed record RecentSecondDto(
+    int SecondOffset,
+    double Fps,
+    double FrameMs,
+    double UpdateMs,
+    double DrawMs,
+    double VanillaMs,
+    double RamMb,
+    double AllocKbPerSec,
+    bool HasSpike,
+    bool HasStall);
 
 public sealed record StallDto(
     int Id,

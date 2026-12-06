@@ -25,6 +25,7 @@
     <Compile Include="..\Profiling\HookTable.cs" Link="Source\Profiling\HookTable.cs" />
     <Compile Include="..\Profiling\ProbeStack.cs" Link="Source\Profiling\ProbeStack.cs" />
     <Compile Include="..\Profiling\LoaderIlRewriter.cs" Link="Source\Profiling\LoaderIlRewriter.cs" />
+    <Compile Include="..\Profiling\OverheadGovernor.cs" Link="Source\Profiling\OverheadGovernor.cs" />
     <Compile Include="..\Storage\SessionDocument.cs" Link="Source\Storage\SessionDocument.cs" />
     <Compile Include="..\Storage\SessionStore.cs" Link="Source\Storage\SessionStore.cs" />
     <Compile Include="..\Storage\HtmlReportWriter.cs" Link="Source\Storage\HtmlReportWriter.cs" />

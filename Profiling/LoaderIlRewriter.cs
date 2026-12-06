@@ -56,6 +56,9 @@ public static class LoaderIlRewriter
     private static readonly MethodInfo EnterFixedMethod =
         typeof(ProbeStack).GetMethod(nameof(ProbeStack.EnterFixed), BindingFlags.Public | BindingFlags.Static)!;
 
+    private static readonly MethodInfo EnterOrigMethod =
+        typeof(ProbeStack).GetMethod(nameof(ProbeStack.EnterOrig), BindingFlags.Public | BindingFlags.Static)!;
+
     private static readonly MethodInfo LeaveMethod =
         typeof(ProbeStack).GetMethod(nameof(ProbeStack.Leave), BindingFlags.Public | BindingFlags.Static)!;
 
@@ -277,9 +280,17 @@ public static class LoaderIlRewriter
 
     /// <summary>
     /// Wraps an entire fixed method (On.* vanilla detour or Mod.Call override)
-    /// with ProbeStack.EnterFixed(modId, hookId, category) + outer finally { ProbeStack.Leave(); }.
+    /// with ProbeStack.EnterFixed(modId, hookId, category) + outer depth-watermark finally
+    /// { ProbeStack.UnwindTo(savedDepth); }. When <paramref name="excludeOrigDelegate"/> is true,
+    /// every invocation of parameter 0's orig_* delegate is bracketed with EnterOrig/Leave so
+    /// vanilla Terraria execution is subtracted from the wrapping mod's exclusive cost.
     /// </summary>
-    public static RewriteResult RewriteFixedMethod(MethodDefinition method, int modId, int hookId, int categoryInt)
+    public static RewriteResult RewriteFixedMethod(
+        MethodDefinition method,
+        int modId,
+        int hookId,
+        int categoryInt,
+        bool excludeOrigDelegate = false)
     {
         if (!method.HasBody || method.Body.Instructions.Count == 0)
             return new RewriteResult(0, 0, false, "No method body");
@@ -294,16 +305,54 @@ public static class LoaderIlRewriter
 
             ModuleDefinition module = method.Module;
             MethodReference enterRef = module.ImportReference(EnterFixedMethod);
+            MethodReference enterOrigRef = module.ImportReference(EnterOrigMethod);
             MethodReference leaveRef = module.ImportReference(LeaveMethod);
+            MethodReference getDepthRef = module.ImportReference(GetDepthMethod);
+            MethodReference unwindRef = module.ImportReference(UnwindToMethod);
             ILProcessor il = body.GetILProcessor();
 
+            // Optionally bracket every callvirt/call to parameter 0's orig_* delegate with EnterOrig/Leave.
+            int origSites = 0;
+            if (excludeOrigDelegate && method.Parameters.Count > 0 && IsDelegateType(method.Parameters[0].ParameterType))
+            {
+                string origTypeName = method.Parameters[0].ParameterType.FullName;
+                var origCalls = new List<Instruction>();
+                foreach (Instruction ins in body.Instructions)
+                {
+                    if ((ins.OpCode == OpCodes.Callvirt || ins.OpCode == OpCodes.Call) &&
+                        ins.Operand is MethodReference mr &&
+                        mr.Name == "Invoke" &&
+                        mr.DeclaringType.FullName == origTypeName)
+                    {
+                        origCalls.Add(ins);
+                    }
+                }
+
+                foreach (Instruction callIns in origCalls)
+                {
+                    if (callIns.Previous?.OpCode == OpCodes.Tail)
+                        il.Remove(callIns.Previous);
+
+                    Instruction enterOrig = il.Create(OpCodes.Call, enterOrigRef);
+                    Instruction leaveOrig = il.Create(OpCodes.Call, leaveRef);
+                    InsertBeforeRetargetingBranches(body, il, callIns, new[] { enterOrig });
+                    il.InsertAfter(callIns, leaveOrig);
+                    origSites++;
+                }
+            }
+
+            VariableDefinition savedDepth = CreateLocal(body, module.ImportReference(typeof(int)));
             Instruction firstOriginal = body.Instructions[0];
+            Instruction callDepth = il.Create(OpCodes.Call, getDepthRef);
+            Instruction stDepth = il.Create(OpCodes.Stloc, savedDepth);
             Instruction ldcMod = il.Create(OpCodes.Ldc_I4, modId);
             Instruction ldcHook = il.Create(OpCodes.Ldc_I4, hookId);
             Instruction ldcCat = il.Create(OpCodes.Ldc_I4, categoryInt);
             Instruction enter = il.Create(OpCodes.Call, enterRef);
 
-            il.InsertBefore(firstOriginal, ldcMod);
+            il.InsertBefore(firstOriginal, callDepth);
+            il.InsertAfter(callDepth, stDepth);
+            il.InsertAfter(stDepth, ldcMod);
             il.InsertAfter(ldcMod, ldcHook);
             il.InsertAfter(ldcHook, ldcCat);
             il.InsertAfter(ldcCat, enter);
@@ -311,13 +360,15 @@ public static class LoaderIlRewriter
             bool hasReturn = method.ReturnType.FullName != "System.Void";
             VariableDefinition? retLocal = hasReturn ? CreateLocal(body, method.ReturnType) : null;
 
-            Instruction handlerStart = il.Create(OpCodes.Call, leaveRef);
+            Instruction handlerStart = il.Create(OpCodes.Ldloc, savedDepth);
+            Instruction callUnwind = il.Create(OpCodes.Call, unwindRef);
             Instruction endFinally = il.Create(OpCodes.Endfinally);
             Instruction afterHandler = hasReturn ? il.Create(OpCodes.Ldloc, retLocal!) : il.Create(OpCodes.Ret);
 
             RewriteReturnsToLeave(body, il, firstOriginal, retLocal, afterHandler);
 
             il.Append(handlerStart);
+            il.Append(callUnwind);
             il.Append(endFinally);
             il.Append(afterHandler);
             if (hasReturn)
@@ -331,7 +382,7 @@ public static class LoaderIlRewriter
                 HandlerEnd = afterHandler
             });
 
-            return new RewriteResult(1, 0, true, null);
+            return new RewriteResult(1 + origSites, 0, true, null);
         }
         catch (Exception ex)
         {

@@ -1,12 +1,19 @@
 import { useMemo, useState } from 'react';
-import { Link2, Search } from 'lucide-react';
+import { ChevronRight, ChevronsUp, Link2, Search } from 'lucide-react';
 import type { ModsResponse } from '../api/types';
 import { Badge, statusTagTone } from '../components/Badge';
+import { Collapsible } from '../components/Collapsible';
 import { PhaseBar } from '../components/PhaseBar';
+import { SlidingTabs } from '../components/SlidingTabs';
+import { ModInlinePanel } from '../panels/ModInlinePanel';
 
 interface ModsViewProps {
   data: ModsResponse | null;
-  onInspectMod: (modName: string) => void;
+  sessionId: string | null;
+  refreshKey: number;
+  expandedMods: Set<string>;
+  onToggleMod: (modName: string) => void;
+  onCollapseAll: () => void;
 }
 
 type FilterKey = 'all' | 'unused' | 'heavy' | 'utility';
@@ -14,7 +21,14 @@ type SortKey = 'cpu' | 'allocs' | 'ram' | 'usage';
 
 const DEFAULT_VISIBLE = 25;
 
-export function ModsView({ data, onInspectMod }: ModsViewProps) {
+export function ModsView({
+  data,
+  sessionId,
+  refreshKey,
+  expandedMods,
+  onToggleMod,
+  onCollapseAll,
+}: ModsViewProps) {
   const [search, setSearch] = useState('');
   const [filter, setFilter] = useState<FilterKey>('all');
   const [sortBy, setSortBy] = useState<SortKey>('cpu');
@@ -34,6 +48,16 @@ export function ModsView({ data, onInspectMod }: ModsViewProps) {
     }
     return { unused, heavy, utility };
   }, [mods]);
+
+  const filterOptions = useMemo(
+    () => [
+      { key: 'all' as const, label: `All (${mods.length})` },
+      { key: 'unused' as const, label: `Unused (${counts.unused})` },
+      { key: 'heavy' as const, label: `Heavy (${counts.heavy})` },
+      { key: 'utility' as const, label: `Utility (${counts.utility})` },
+    ],
+    [mods.length, counts.unused, counts.heavy, counts.utility],
+  );
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -63,31 +87,40 @@ export function ModsView({ data, onInspectMod }: ModsViewProps) {
     <div className="space-y-5">
       {/* Toolbar */}
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="relative w-full max-w-xs">
-          <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-stone-400" />
-          <input
-            type="text"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search mods..."
-            aria-label="Search mods"
-            className="w-full rounded-lg border border-stone-200 bg-white py-1.5 pl-8 pr-3 text-xs text-stone-900 placeholder:text-stone-400 focus:border-blue-500 focus:outline-none dark:border-stone-800 dark:bg-stone-900 dark:text-stone-100"
-          />
+        <div className="flex flex-wrap items-center gap-2.5">
+          <div className="relative w-64">
+            <Search className="pointer-events-none absolute top-1/2 left-3 h-3.5 w-3.5 -translate-y-1/2 text-stone-400" />
+            <input
+              type="text"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Search mods..."
+              aria-label="Search mods"
+              className="w-full rounded-lg border border-stone-200 bg-white py-1.5 pr-3 pl-8 text-xs text-stone-900 placeholder:text-stone-400 focus:border-blue-500 focus:outline-none dark:border-stone-800 dark:bg-stone-900 dark:text-stone-100"
+            />
+          </div>
+
+          {expandedMods.size >= 2 && (
+            <button
+              type="button"
+              onClick={onCollapseAll}
+              data-testid="collapse-all-mods"
+              className="btn-press inline-flex cursor-pointer items-center gap-1 rounded-lg border border-stone-200 bg-white px-2.5 py-1.5 text-xs font-medium text-stone-600 hover:bg-stone-100 hover:text-stone-900 dark:border-stone-800 dark:bg-stone-900 dark:text-stone-300 dark:hover:bg-stone-800"
+            >
+              <ChevronsUp className="h-3.5 w-3.5" />
+              Collapse all ({expandedMods.size})
+            </button>
+          )}
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          <FilterPill active={filter === 'all'} onClick={() => setFilter('all')}>
-            All ({mods.length})
-          </FilterPill>
-          <FilterPill active={filter === 'unused'} onClick={() => setFilter('unused')}>
-            Unused Overhead ({counts.unused})
-          </FilterPill>
-          <FilterPill active={filter === 'heavy'} onClick={() => setFilter('heavy')}>
-            Heavy ({counts.heavy})
-          </FilterPill>
-          <FilterPill active={filter === 'utility'} onClick={() => setFilter('utility')}>
-            Utility ({counts.utility})
-          </FilterPill>
+        <div className="flex flex-wrap items-center gap-2.5">
+          <SlidingTabs
+            options={filterOptions}
+            value={filter}
+            onChange={setFilter}
+            ariaLabel="Filter mods"
+            size="sm"
+          />
 
           <select
             value={sortBy}
@@ -103,67 +136,83 @@ export function ModsView({ data, onInspectMod }: ModsViewProps) {
         </div>
       </div>
 
-      {/* Main Mod Matrix */}
+      {/* Main Mod Matrix (Aligned Grid Rows + Inline Multi-Open Accordion Drawers) */}
       <section className="overflow-hidden rounded-xl border border-stone-200 bg-white dark:border-stone-800 dark:bg-stone-900/70">
-        <div className="max-h-[540px] overflow-auto" data-testid="mods-table-scroll">
-          <table className="w-full text-left text-xs">
-            <thead className="sticky top-0 z-10 border-b border-stone-200 bg-stone-50 text-[11px] uppercase tracking-wider text-stone-500 dark:border-stone-800 dark:bg-stone-900 dark:text-stone-400">
-              <tr>
-                <th className="px-4 py-2.5 font-medium">Mod</th>
-                <th className="px-4 py-2.5 font-medium">
-                  CPU (<span className="text-blue-500">Update</span> / <span className="text-purple-500">Draw</span>)
-                </th>
-                <th className="px-4 py-2.5 text-right font-medium">Avg ms</th>
-                <th className="px-4 py-2.5 text-right font-medium">Allocs/s</th>
-                <th className="px-4 py-2.5 text-right font-medium">tML RAM</th>
-                <th className="px-4 py-2.5 font-medium">Usage (Runs)</th>
-                <th className="px-4 py-2.5 text-right font-medium">Tag</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-stone-100 dark:divide-stone-800/70">
-              {visibleRows.map((m) => (
-                <tr
-                  key={m.name}
-                  onClick={() => onInspectMod(m.name)}
-                  className="cursor-pointer hover:bg-stone-50 dark:hover:bg-stone-800/50"
-                  data-testid={`mod-row-${m.name}`}
-                >
-                  <td className="px-4 py-2.5">
-                    <div className="font-medium text-stone-900 dark:text-stone-100">{m.displayName}</div>
-                    <div className="text-[11px] text-stone-400">
-                      {m.name} · v{m.version}
+        <div className="overflow-x-auto" data-testid="mods-table-scroll">
+          {/* Sticky Column Header */}
+          <div className="sticky top-0 z-10 grid min-w-[780px] grid-cols-[24px_minmax(190px,1.5fr)_minmax(130px,1fr)_88px_92px_84px_minmax(130px,0.9fr)_76px] items-center gap-3 border-b border-stone-200 bg-stone-50 px-4 py-2.5 text-[11px] font-medium uppercase tracking-wider text-stone-500 dark:border-stone-800 dark:bg-stone-900 dark:text-stone-400">
+            <span />
+            <span>Mod</span>
+            <span>
+              CPU (<span className="text-blue-500">Update</span> / <span className="text-purple-500">Draw</span>)
+            </span>
+            <span className="text-right">Avg ms</span>
+            <span className="text-right">Allocs/s</span>
+            <span className="text-right">tML RAM</span>
+            <span>Usage (Runs)</span>
+            <span className="text-right">Tag</span>
+          </div>
+
+          <div className="min-w-[780px] divide-y divide-stone-100 dark:divide-stone-800/70">
+            {visibleRows.map((m) => {
+              const open = expandedMods.has(m.name);
+              return (
+                <div key={m.name}>
+                  <button
+                    type="button"
+                    onClick={() => onToggleMod(m.name)}
+                    aria-expanded={open}
+                    data-testid={`mod-row-${m.name}`}
+                    className={`row-interactive grid w-full cursor-pointer grid-cols-[24px_minmax(190px,1.5fr)_minmax(130px,1fr)_88px_92px_84px_minmax(130px,0.9fr)_76px] items-center gap-3 px-4 py-2.5 text-left text-xs ${
+                      open ? 'bg-stone-50/90 dark:bg-stone-800/40' : ''
+                    }`}
+                  >
+                    <ChevronRight
+                      className={`chevron-rot h-3.5 w-3.5 text-stone-400 ${
+                        open ? 'rotate-90 text-stone-800 dark:text-stone-100' : ''
+                      }`}
+                    />
+                    <div className="min-w-0">
+                      <div className="truncate font-medium text-stone-900 dark:text-stone-100">{m.displayName}</div>
+                      <div className="truncate text-[11px] text-stone-400">
+                        {m.name} · v{m.version}
+                      </div>
                     </div>
-                  </td>
-                  <td className="w-44 px-4 py-2.5">
-                    <PhaseBar updateMs={m.updateMs} drawMs={m.drawMs} maxMs={maxMs} />
-                  </td>
-                  <td className="num px-4 py-2.5 text-right font-medium text-stone-900 dark:text-stone-100">
-                    {m.avgMs.toFixed(2)} ms
-                  </td>
-                  <td className="num px-4 py-2.5 text-right text-stone-600 dark:text-stone-300">
-                    {m.allocKbPerSec.toFixed(0)} KB/s
-                  </td>
-                  <td className="num px-4 py-2.5 text-right text-stone-600 dark:text-stone-300">
-                    {m.ramMb.toFixed(0)} MB
-                  </td>
-                  <td className="px-4 py-2.5 text-stone-600 dark:text-stone-300">
-                    {m.archetype === 'Utility' ? (
-                      <span className="text-blue-600 dark:text-blue-400">QoL / Utility</span>
-                    ) : m.lifetimeInteractions === 0 ? (
-                      <span className="text-red-600 dark:text-red-400">Unused (0 · {m.lifetimeRuns}r)</span>
-                    ) : (
-                      <span className="num">
-                        {m.lifetimeInteractions.toLocaleString()} ({m.lifetimeRuns}r)
-                      </span>
-                    )}
-                  </td>
-                  <td className="px-4 py-2.5 text-right">
-                    <Badge tone={statusTagTone(m.statusTag)}>{m.statusTag}</Badge>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+                    <div>
+                      <PhaseBar updateMs={m.updateMs} drawMs={m.drawMs} maxMs={maxMs} />
+                    </div>
+                    <div className="num text-right font-medium text-stone-900 dark:text-stone-100">
+                      {m.avgMs.toFixed(2)} ms
+                    </div>
+                    <div className="num text-right text-stone-600 dark:text-stone-300">
+                      {m.allocKbPerSec.toFixed(0)} KB/s
+                    </div>
+                    <div className="num text-right text-stone-600 dark:text-stone-300">
+                      {m.ramMb.toFixed(0)} MB
+                    </div>
+                    <div className="truncate text-stone-600 dark:text-stone-300">
+                      {m.archetype === 'Utility' ? (
+                        <span className="text-blue-600 dark:text-blue-400">QoL / Utility</span>
+                      ) : m.lifetimeInteractions === 0 ? (
+                        <span className="text-red-600 dark:text-red-400">Unused (0 · {m.lifetimeRuns}r)</span>
+                      ) : (
+                        <span className="num">
+                          {m.lifetimeInteractions.toLocaleString()} ({m.lifetimeRuns}r)
+                        </span>
+                      )}
+                    </div>
+                    <div className="text-right">
+                      <Badge tone={statusTagTone(m.statusTag)}>{m.statusTag}</Badge>
+                    </div>
+                  </button>
+
+                  <Collapsible open={open}>
+                    <ModInlinePanel modName={m.name} sessionId={sessionId} refreshKey={refreshKey} />
+                  </Collapsible>
+                </div>
+              );
+            })}
+          </div>
         </div>
 
         {/* Primary-Signal Tail Collapse */}
@@ -175,7 +224,7 @@ export function ModsView({ data, onInspectMod }: ModsViewProps) {
             <button
               type="button"
               onClick={() => setShowAllTail(true)}
-              className="font-medium text-blue-600 hover:underline dark:text-blue-400"
+              className="cursor-pointer font-medium text-blue-600 hover:underline dark:text-blue-400"
             >
               Show remaining {hiddenTailCount} low-cost mods
             </button>
@@ -183,64 +232,41 @@ export function ModsView({ data, onInspectMod }: ModsViewProps) {
         )}
       </section>
 
-      {/* Mod Interactions & Co-Spikes */}
+      {/* Mod x Mod Interactions Table */}
       <section className="rounded-xl border border-stone-200 bg-white p-4 dark:border-stone-800 dark:bg-stone-900/70">
         <div className="mb-3 flex items-center gap-2">
-          <Link2 className="h-3.5 w-3.5 text-stone-400" />
+          <Link2 className="h-4 w-4 text-stone-400" />
           <h2 className="text-xs font-semibold uppercase tracking-wider text-stone-500 dark:text-stone-400">
-            Mod × Mod Interactions & Co-Spikes
+            Mod × Mod Interactions ({interactions.length})
           </h2>
         </div>
+
         {interactions.length === 0 ? (
           <p className="text-xs text-stone-500 dark:text-stone-400">
-            No recurring co-spikes, heavy cross-mod calls, or cross-session mod clashes detected.
+            No cross-mod co-spikes, heavy nested call chains, or cross-session amplification detected yet.
           </p>
         ) : (
-          <div className="divide-y divide-stone-200 dark:divide-stone-800">
-            {interactions.map((x, idx) => (
-              <div key={`${x.modA}-${x.modB}-${x.kind}-${idx}`} className="flex flex-wrap items-center justify-between gap-2 py-2.5 first:pt-0 last:pb-0 text-xs">
-                <div className="flex items-center gap-2">
-                  <Badge tone={x.kind === 'co-spike' ? 'orange' : x.kind === 'nested-call' ? 'blue' : 'amber'}>
-                    {x.kind}
+          <div className="divide-y divide-stone-100 dark:divide-stone-800/70">
+            {interactions.map((inter, idx) => (
+              <div key={`${inter.modA}-${inter.modB}-${idx}`} className="flex flex-wrap items-center justify-between gap-3 py-2.5 text-xs first:pt-0 last:pb-0">
+                <div className="flex flex-wrap items-center gap-2">
+                  <Badge tone={inter.kind === 'co-spike' ? 'orange' : inter.kind === 'nested-call' ? 'purple' : 'amber'}>
+                    {inter.kind}
                   </Badge>
-                  <button type="button" onClick={() => onInspectMod(x.modA)} className="font-medium text-stone-900 hover:underline dark:text-stone-100">
-                    {x.modA}
+                  <button type="button" onClick={() => onToggleMod(inter.modA)} className="cursor-pointer font-medium text-stone-900 hover:underline dark:text-stone-100">
+                    {inter.modA}
                   </button>
-                  <span className="text-stone-400">×</span>
-                  <button type="button" onClick={() => onInspectMod(x.modB)} className="font-medium text-stone-900 hover:underline dark:text-stone-100">
-                    {x.modB}
+                  <span className="text-stone-400">{inter.kind === 'nested-call' ? '→' : '+'}</span>
+                  <button type="button" onClick={() => onToggleMod(inter.modB)} className="cursor-pointer font-medium text-stone-900 hover:underline dark:text-stone-100">
+                    {inter.modB}
                   </button>
                 </div>
-                <span className="text-stone-500 dark:text-stone-400">{x.detail}</span>
+                <span className="text-stone-600 dark:text-stone-300">{inter.detail}</span>
               </div>
             ))}
           </div>
         )}
       </section>
     </div>
-  );
-}
-
-function FilterPill({
-  active,
-  onClick,
-  children,
-}: {
-  active: boolean;
-  onClick: () => void;
-  children: React.ReactNode;
-}) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      className={`btn-press rounded-lg border px-2.5 py-1.5 text-xs font-medium ${
-        active
-          ? 'border-stone-900 bg-stone-900 text-stone-50 dark:border-stone-100 dark:bg-stone-100 dark:text-stone-900'
-          : 'border-stone-200 bg-white text-stone-600 hover:bg-stone-100 dark:border-stone-800 dark:bg-stone-900 dark:text-stone-300 dark:hover:bg-stone-800'
-      }`}
-    >
-      {children}
-    </button>
   );
 }

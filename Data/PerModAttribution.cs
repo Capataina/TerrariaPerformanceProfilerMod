@@ -40,6 +40,9 @@ public static class PerModAttribution
     private static long[] _nestedCalls = Array.Empty<long>();
     private static long[] _nestedTicks = Array.Empty<long>();
 
+    // Per-loader-slot tick call counters for the generic Door-1 overhead governor.
+    private static long[] _loaderSlotCalls = new long[512];
+
     private static long _totalProbeCallsThisTick;
 
     public static int ModCount => _modCount;
@@ -65,6 +68,7 @@ public static class PerModAttribution
         _hookTicksDraw = new long[_hookCapacity];
         _hookAllocBytes = new long[_hookCapacity];
         _hookCalls = new long[_hookCapacity];
+        Array.Clear(_loaderSlotCalls);
         _totalProbeCallsThisTick = 0;
     }
 
@@ -127,6 +131,20 @@ public static class PerModAttribution
         }
 
         _totalProbeCallsThisTick++;
+    }
+
+    public static void RecordLoaderSlotCall(int loaderSlot)
+    {
+        long[] arr = _loaderSlotCalls;
+        if ((uint)loaderSlot < (uint)arr.Length)
+            arr[loaderSlot]++;
+    }
+
+    public static void HarvestLoaderSlotCalls(long[] dst)
+    {
+        int len = Math.Min(_loaderSlotCalls.Length, dst.Length);
+        Array.Copy(_loaderSlotCalls, dst, len);
+        Array.Clear(_loaderSlotCalls, 0, len);
     }
 
     public static void RecordNestedCall(int callerModId, int calleeModId, long ticks)
@@ -198,6 +216,7 @@ public static class PerModAttribution
         Array.Clear(_modCalls);
         Array.Clear(_modUiCalls);
         Array.Clear(_catTicks);
+        Array.Clear(_loaderSlotCalls);
         Array.Clear(_hookTicksUpdate);
         Array.Clear(_hookTicksDraw);
         Array.Clear(_hookAllocBytes);

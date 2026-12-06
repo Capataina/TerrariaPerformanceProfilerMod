@@ -50,6 +50,43 @@ export interface TimelineMinute {
   topMod: string | null;
 }
 
+export interface RecentSecond {
+  secondOffset: number;
+  fps: number;
+  frameMs: number;
+  updateMs: number;
+  drawMs: number;
+  vanillaMs: number;
+  ramMb: number;
+  allocKbPerSec: number;
+  hasSpike: boolean;
+  hasStall: boolean;
+}
+
+export interface TopModSummary {
+  name: string;
+  displayName: string;
+  version: string;
+  archetype: string;
+  avgMs: number;
+  updateMs: number;
+  drawMs: number;
+  sharePct: number;
+  allocKbPerSec: number;
+  ramMb: number;
+  statusTag: string;
+  sessionInteractions: number;
+  topHooks: HookCost[];
+}
+
+export interface AutoPausedHook {
+  hookName: string;
+  kind: string;
+  peakCallsPerTick: number;
+  estimatedSavedMs: number;
+  reason: string;
+}
+
 export interface InsightItem {
   id: string;
   category: 'UnusedOverhead' | 'Interactions' | 'LagAndMemory' | string;
@@ -68,14 +105,21 @@ export interface OverviewResponse {
   warming: boolean;
   warmingRemainingSec?: number;
   degradedReason?: string | null;
+  overheadStatus?: 'ok' | 'elevated' | 'high' | string;
+  estimatedProbeOverheadMs?: number;
+  probeCallsPerTick?: number;
+  attributionWarning?: string | null;
+  autoPausedCount?: number;
   sessionId?: string;
   worldName?: string;
   durationSeconds?: number;
   cleanExit?: boolean;
   modCount?: number;
   summary?: SessionSummary;
+  topMods?: TopModSummary[];
   topFindings?: InsightItem[];
   totalFindings?: number;
+  recentSeconds?: RecentSecond[];
   timelineMinutes?: TimelineMinute[];
   recentStalls?: StallItem[];
 }
@@ -190,6 +234,13 @@ export interface HealthResponse {
     installDurationMs: number;
     harvestUsPerTick: number;
     probeCallsPerTick: number;
+    measuredNsPerProbe?: number;
+    estimatedProbeOverheadMs?: number;
+    totalSelfMs?: number;
+    overheadStatus?: 'ok' | 'elevated' | 'high' | string;
+    attributionRatio?: number;
+    attributionWarning?: string | null;
+    autoPausedHooks?: AutoPausedHook[];
     rssMb: number;
   } | null;
   memory: {

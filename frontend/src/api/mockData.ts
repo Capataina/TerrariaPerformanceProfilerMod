@@ -6,6 +6,7 @@ import type {
   ModRow,
   ModsResponse,
   OverviewResponse,
+  RecentSecond,
   SessionsResponse,
   StallDetailResponse,
   TimelineMinute,
@@ -73,12 +74,37 @@ const MOCK_TIMELINE: TimelineMinute[] = Array.from({ length: 42 }, (_, i) => {
   };
 });
 
+const MOCK_RECENT_SECONDS: RecentSecond[] = Array.from({ length: 30 }, (_, i) => {
+  const spike = i === 11 || i === 24;
+  const updateMs = spike ? 14.8 : Number((6.2 + Math.sin(i * 0.45) * 1.4).toFixed(2));
+  const drawMs = spike ? 6.4 : Number((3.1 + Math.cos(i * 0.35) * 0.7).toFixed(2));
+  const vanillaMs = Number((2.2 + (i % 3) * 0.3).toFixed(2));
+  const frameMs = Number((updateMs + drawMs + vanillaMs).toFixed(2));
+  return {
+    secondOffset: 4290 + i,
+    fps: Number(Math.min(60, 1000 / Math.max(1, frameMs)).toFixed(1)),
+    frameMs,
+    updateMs,
+    drawMs,
+    vanillaMs,
+    ramMb: Number((3112 + i * 0.55).toFixed(1)),
+    allocKbPerSec: Number((spike ? 2480 : 620 + (i % 5) * 110).toFixed(1)),
+    hasSpike: spike,
+    hasStall: i === 24,
+  };
+});
+
 export const MOCK_OVERVIEW: OverviewResponse = {
   state: 'live',
   isLive: true,
   paused: false,
   warming: false,
   degradedReason: null,
+  overheadStatus: 'ok',
+  estimatedProbeOverheadMs: 0.14,
+  probeCallsPerTick: 1120,
+  attributionWarning: null,
+  autoPausedCount: 1,
   sessionId: '20261206-141000-live0001',
   worldName: 'CalamityDeath',
   durationSeconds: 4320,
@@ -102,9 +128,27 @@ export const MOCK_OVERVIEW: OverviewResponse = {
     ramEndMb: 3128,
     workingSetMb: 3240,
     ramSlopeMbPerHr: 18.4,
-    profilerSelfMs: 0.08,
+    profilerSelfMs: 0.21,
     profilerRamMb: 9.4,
   },
+  topMods: MOCK_MODS.slice(0, 6).map((m) => ({
+    name: m.name,
+    displayName: m.displayName,
+    version: m.version,
+    archetype: m.archetype,
+    avgMs: m.avgMs,
+    updateMs: m.updateMs,
+    drawMs: m.drawMs,
+    sharePct: m.sharePct,
+    allocKbPerSec: m.allocKbPerSec,
+    ramMb: m.ramMb,
+    statusTag: m.statusTag,
+    sessionInteractions: m.sessionInteractions,
+    topHooks: [
+      { name: `${m.name}System.PostUpdateEverything`, avgMs: Number((m.avgMs * 0.48).toFixed(3)), calls: 2400 },
+      { name: `On.Main.DrawInterface (${m.name})`, avgMs: Number((m.drawMs * 0.65).toFixed(3)), calls: 2400 },
+    ],
+  })),
   topFindings: [
     {
       id: 'unused-CalamityVanities',
@@ -138,6 +182,7 @@ export const MOCK_OVERVIEW: OverviewResponse = {
     },
   ],
   totalFindings: 6,
+  recentSeconds: MOCK_RECENT_SECONDS,
   timelineMinutes: MOCK_TIMELINE,
   recentStalls: [
     { id: 3, secondOffset: 1860, durationMs: 410, gcPauseMs: 392, cause: 'GC', context: 'Hallow · Day', culprits: [{ modName: 'MagicStorage', ms: 0, allocKb: 8420 }, { modName: 'CalamityMod', ms: 0, allocKb: 2110 }] },
@@ -213,7 +258,22 @@ export const MOCK_HEALTH_RESPONSE: HealthResponse = {
     installRamDeltaMb: 9.4,
     installDurationMs: 142.3,
     harvestUsPerTick: 48.2,
-    probeCallsPerTick: 1842,
+    probeCallsPerTick: 1120,
+    measuredNsPerProbe: 125.0,
+    estimatedProbeOverheadMs: 0.14,
+    totalSelfMs: 0.21,
+    overheadStatus: 'ok',
+    attributionRatio: 0.86,
+    attributionWarning: null,
+    autoPausedHooks: [
+      {
+        hookName: 'On.TileDrawing.DrawSingleTile (BetterBlending)',
+        kind: 'On.*',
+        peakCallsPerTick: 4412,
+        estimatedSavedMs: 11.4,
+        reason: 'Burst 4,412 calls/tick (limit 1,500)',
+      },
+    ],
     rssMb: 3240,
   },
   memory: {

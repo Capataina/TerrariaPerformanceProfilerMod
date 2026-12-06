@@ -181,5 +181,126 @@ public sealed class LoaderIlSafetyTests
         Assert.NotNull(res.Error);
     }
 
+    [Fact]
+    public void RewriteFixedMethod_ExcludesOrigDelegate_AndPreventsVanillaBillingOrBogusEdges()
+    {
+        using var asm = AssemblyDefinition.CreateAssembly(
+            new AssemblyNameDefinition("OnDetourTest", new Version(1, 0)),
+            "OnDetourTest", ModuleKind.Dll);
+        ModuleDefinition mod = asm.MainModule;
+
+        TypeReference origDelType = mod.ImportReference(typeof(Action<int>));
+        MethodReference invokeRef = mod.ImportReference(typeof(Action<int>).GetMethod("Invoke")!);
+
+        var hostType = new TypeDefinition("TestNs", "TestDetourHost", TypeAttributes.Public | TypeAttributes.Class, mod.TypeSystem.Object);
+        mod.Types.Add(hostType);
+        var detour = new MethodDefinition(
+            "Hook_Main_DoDraw",
+            MethodAttributes.Public | MethodAttributes.Static,
+            mod.TypeSystem.Void);
+        hostType.Methods.Add(detour);
+        detour.Parameters.Add(new ParameterDefinition("orig", ParameterAttributes.None, origDelType));
+        detour.Parameters.Add(new ParameterDefinition("val", ParameterAttributes.None, mod.TypeSystem.Int32));
+
+        ILProcessor il = detour.Body.GetILProcessor();
+        il.Append(il.Create(OpCodes.Ldarg_0));
+        il.Append(il.Create(OpCodes.Ldarg_1));
+        il.Append(il.Create(OpCodes.Callvirt, invokeRef));
+        il.Append(il.Create(OpCodes.Ret));
+
+        RewriteResult res = LoaderIlRewriter.RewriteFixedMethod(detour, modId: 0, hookId: 0, (int)HookCategory.VanillaDetours, excludeOrigDelegate: true);
+        Assert.Null(res.Error);
+        Assert.Equal(2, res.SitesInstrumented); // 1 method wrapper + 1 orig() site
+        Assert.True(LoaderIlRewriter.TryComputeStackDepths(detour, out _, out _));
+
+        // Verify EnterOrig immediately precedes callvirt Action<int>::Invoke and Leave follows it.
+        var instrs = detour.Body.Instructions;
+        int callIdx = instrs.ToList().FindIndex(i => i.OpCode == OpCodes.Callvirt && i.Operand is MethodReference mr && mr.Name == "Invoke");
+        Assert.True(callIdx > 0);
+        Assert.Equal(nameof(ProbeStack.EnterOrig), ((MethodReference)instrs[callIdx - 1].Operand).Name);
+        Assert.Equal(nameof(ProbeStack.Leave), ((MethodReference)instrs[callIdx + 1].Operand).Name);
+
+        // Runtime execution check: Mod 0 wraps a 10ms vanilla orig() that invokes Mod 1 for 1ms.
+        // Mod 0 must NOT be billed vanilla's 10ms, and Mod 0 -> Mod 1 must NOT record a bogus nested edge.
+        HookTable.Reset(_ => -1);
+        PerModAttribution.Configure(2);
+        PerModAttribution.CurrentPhaseIsUpdate = false;
+        ProbeStack.ResetThreadState();
+        ProbeStack.SampleAllocThisTick = true;
+        ProbeStack.Enabled = true;
+
+        int saved = ProbeStack.GetDepth();
+        ProbeStack.EnterFixed(0, 0, (int)HookCategory.VanillaDetours);
+        ProbeStack.EnterOrig();
+        BusyWaitMs(8.0);
+        ProbeStack.EnterFixed(1, 1, (int)HookCategory.Systems);
+        BusyWaitMs(1.5);
+        ProbeStack.Leave(); // Mod 1
+        ProbeStack.Leave(); // Vanilla orig sentinel
+        ProbeStack.UnwindTo(saved);
+        ProbeStack.Enabled = false;
+
+        var modUp = new long[2];
+        var modDraw = new long[2];
+        var modBytes = new long[2];
+        var modCalls = new long[2];
+        var modUi = new long[2];
+        var hTicks = new long[4];
+        var hCalls = new long[4];
+        PerModAttribution.HarvestAndClear(modUp, modDraw, modBytes, modCalls, modUi, hTicks, hCalls, 2, out _);
+
+        double mod0Ms = modDraw[0] * Time.TicksToMs;
+        double mod1Ms = modDraw[1] * Time.TicksToMs;
+        Assert.True(mod0Ms < 2.0, $"Expected Mod 0 exclusive time < 2.0 ms (orig excluded), got {mod0Ms:0.00} ms");
+        Assert.True(mod1Ms >= 1.0, $"Expected Mod 1 inside orig() to keep its >=1.0 ms, got {mod1Ms:0.00} ms");
+
+        var nestedCalls = new long[4];
+        var nestedTicks = new long[4];
+        PerModAttribution.HarvestNestedMatrix(nestedCalls, nestedTicks);
+        Assert.Equal(0, nestedCalls[0 * 2 + 1]); // Zero bogus Mod 0 -> Mod 1 edge across orig()
+    }
+
+    [Fact]
+    public void OverheadGovernor_AutoPausesRunawayOnDetoursAndLoaderDoors_AndEnforcesTotalBudget()
+    {
+        var gov = new OverheadGovernor();
+        bool onDetourUndone = false;
+        bool loaderUndone = false;
+        bool budgetUndone = false;
+
+        gov.RegisterFixedHook(0, "On.TileDrawing.DrawSingleTile", "On.*", () => onDetourUndone = true);
+        gov.RegisterFixedHook(1, "On.Main.Update", "On.*", () => budgetUndone = true);
+        gov.RegisterLoaderSlotHook(0, "TileLoader.PreDraw", () => loaderUndone = true);
+
+        var hookCalls = new long[4];
+        var slotCalls = new long[4];
+
+        // 1. Sustained high-frequency On.* detour (>350/tick for 3 ticks) & *Loader (>1200/tick for 3 ticks) -> both auto-undo.
+        hookCalls[0] = 450;
+        slotCalls[0] = 1500;
+        Assert.Equal(0, gov.EvaluateTick(hookCalls, slotCalls, totalProbeCalls: 1950, measuredNsPerProbe: 100));
+        Assert.Equal(0, gov.EvaluateTick(hookCalls, slotCalls, totalProbeCalls: 1950, measuredNsPerProbe: 100));
+        Assert.Equal(2, gov.EvaluateTick(hookCalls, slotCalls, totalProbeCalls: 1950, measuredNsPerProbe: 100));
+        Assert.True(onDetourUndone);
+        Assert.True(loaderUndone);
+        Assert.False(budgetUndone);
+
+        // 2. Total observer budget exceeded (>0.50 ms/tick for 5 ticks) sheds top remaining active hook (>=100 calls/tick).
+        hookCalls[0] = 0;
+        slotCalls[0] = 0;
+        hookCalls[1] = 200;
+        for (int t = 0; t < 4; t++)
+            Assert.Equal(0, gov.EvaluateTick(hookCalls, slotCalls, totalProbeCalls: 3000, measuredNsPerProbe: 250));
+        Assert.Equal(1, gov.EvaluateTick(hookCalls, slotCalls, totalProbeCalls: 3000, measuredNsPerProbe: 250));
+        Assert.True(budgetUndone);
+        Assert.Equal(3, gov.SnapshotPaused().Length);
+    }
+
+    private static void BusyWaitMs(double ms)
+    {
+        long target = System.Diagnostics.Stopwatch.GetTimestamp() + (long)(ms * System.Diagnostics.Stopwatch.Frequency / 1000.0);
+        while (System.Diagnostics.Stopwatch.GetTimestamp() < target) { }
+    }
+
     private sealed class DormantBossA { }
 }

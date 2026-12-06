@@ -39,6 +39,8 @@ public sealed class MetricCollector
     private double[] _tickModAllocKb = Array.Empty<double>();
     private long[] _rawHookTicks = new long[512];
     private long[] _rawHookCalls = new long[512];
+    private readonly long[] _rawLoaderSlotCalls = new long[512];
+    private int _allocSampleStride = 1;
     private long[] _rawNestedCalls = Array.Empty<long>();
     private long[] _rawNestedTicks = Array.Empty<long>();
 
@@ -81,6 +83,8 @@ public sealed class MetricCollector
     public double SessionAvgFrameMs => TotalTicks > 0 ? _activeElapsedMs / TotalTicks : 16.67;
     public double RenderFps => _hasDrawSample && _drawPeriodEmaMs > 0.1 ? Math.Min(1000.0, 1000.0 / _drawPeriodEmaMs) : 0.0;
     public ReadOnlySpan<double> LastTickModMs => _tickModMs;
+    public ReadOnlySpan<long> LastTickHookCalls => _rawHookCalls.AsSpan(0, Math.Min(_rawHookCalls.Length, HookTable.ActiveHookCount));
+    public ReadOnlySpan<long> LastTickLoaderSlotCalls => _rawLoaderSlotCalls.AsSpan(0, Math.Min(_rawLoaderSlotCalls.Length, HookTable.LoaderSlotCount));
     public double BaselineFrameMs => _baselineFrameMs;
     public int ConsecutiveSlowTicks => _consecutiveSlowTicks;
     public bool IsPausedUnfocused { get; private set; }
@@ -90,6 +94,8 @@ public sealed class MetricCollector
     public RingBuffer<TickFrame> Frames => _frames;
     public string[] ModNames => _modNames;
     public int SelfModId => _selfModId;
+
+    public void SetAllocSampleStride(int stride) => _allocSampleStride = Math.Max(1, stride);
 
     public void Reset(string[] modNames, int selfModId)
     {
@@ -190,6 +196,7 @@ public sealed class MetricCollector
         PerModAttribution.HarvestAndClear(
             _rawModUpdate, _rawModDraw, _rawModBytes, _rawModCalls, _rawModUiCalls,
             _rawHookTicks, _rawHookCalls, activeHooks, out probeCalls);
+        PerModAttribution.HarvestLoaderSlotCalls(_rawLoaderSlotCalls);
 
         if (_matrixDim > 0)
         {
@@ -211,7 +218,8 @@ public sealed class MetricCollector
             double upMs = _rawModUpdate[i] * Time.TicksToMs;
             double drMs = _rawModDraw[i] * Time.TicksToMs;
             double totMs = upMs + drMs;
-            long bytes = _rawModBytes[i];
+            long bytes = _rawModBytes[i] * _allocSampleStride;
+            _rawModBytes[i] = bytes;
 
             _tickModMs[i] = totMs;
             _tickModAllocKb[i] = bytes / 1024.0;

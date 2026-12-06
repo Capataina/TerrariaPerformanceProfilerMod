@@ -19,8 +19,8 @@ export function PhaseBar({
       className="flex h-2 w-full min-w-[84px] overflow-hidden rounded-full bg-stone-200 dark:bg-stone-800"
       title={`Update: ${updateMs.toFixed(2)} ms · Draw: ${drawMs.toFixed(2)} ms`}
     >
-      <div className="h-full bg-blue-500 dark:bg-blue-500" style={{ width: `${upPct.toFixed(1)}%` }} />
-      <div className="h-full bg-purple-500 dark:bg-purple-500" style={{ width: `${drPct.toFixed(1)}%` }} />
+      <div className="bar-grow h-full bg-blue-500 dark:bg-blue-500" style={{ width: `${upPct.toFixed(1)}%` }} />
+      <div className="bar-grow h-full bg-purple-500 dark:bg-purple-500" style={{ width: `${drPct.toFixed(1)}%` }} />
     </div>
   );
 }

@@ -8,6 +8,10 @@ ui-build:
 test:
     dotnet test Tests/PerformanceProfiler.Tests.csproj --nologo
 
+# Compile-check C# mod assembly without invoking tModLoader or touching Mods/*.tmod
+compile:
+    dotnet build PerformanceProfiler.csproj -p:BuildMod=false --nologo
+
 # Compile & pack PerformanceProfiler.tmod (refuses if Terraria is currently open)
 build: ui-build
     @if pgrep -f "tModLoader.dll" >/dev/null 2>&1; then \

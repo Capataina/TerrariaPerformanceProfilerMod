@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
+using System.Text.RegularExpressions;
 using PerformanceProfiler.Data;
 using PerformanceProfiler.Data.Primitives;
 using PerformanceProfiler.Insights;
@@ -160,6 +162,49 @@ public sealed class BehaviourScenarioTests
         var tempDoc = MakeSession("temp", 600, ramStart: 2000, ramEnd: 2010, ramSlope: 5, minutes: temporaryMinutes);
         var tempFindings = InsightsEngine.Evaluate(tempDoc, Array.Empty<SessionDocument>(), 0);
         Assert.DoesNotContain(tempFindings, f => f.Id == "heap-leak");
+    }
+
+    [Fact]
+    public void UnusedHeavyMod_IgnoresPassiveUiTicksOnContentMods()
+    {
+        // A Content mod that registers passive ModifyInterfaceLayers/PostDrawInterface hooks
+        // racks up thousands of UiTicks with zero real item/NPC/biome interaction — must still be flagged Unused!
+        var passiveContent = MakeMod("ThoriumMod", "Content", avgMs: 1.4, interactions: 0, roster: 2900) with
+        {
+            Usage = new ModUsageDto { UiTicks = 36_000 }
+        };
+        var past = MakeSession("p1", durationSec: 900, mods: new[] { passiveContent });
+        var cur = MakeSession("p2", durationSec: 900, avgFrameMs: 20.0, medianFps: 50.0, mods: new[] { passiveContent });
+
+        Assert.Equal(0, passiveContent.Usage.ContentInteractions);
+        Assert.Equal(0, passiveContent.Usage.InteractionsForArchetype("Content"));
+        Assert.Equal(36_000, passiveContent.Usage.InteractionsForArchetype("Utility"));
+
+        List<InsightDto> findings = InsightsEngine.Evaluate(cur, new[] { past }, consecutiveSlowTicks: 0);
+        Assert.Contains(findings, f => f.Id == "unused-ThoriumMod");
+    }
+
+    [Fact]
+    public void SourceCodeFormatStrings_ContainNoLiteralDigitDecimalTypos()
+    {
+        // Regression guard against .NET custom format typos like ":0.1" or ":0.2" (which print literal '1'/'2' instead of 1/2 decimal places).
+        string? repoRoot = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", ".."));
+        Assert.True(Directory.Exists(repoRoot), $"Could not locate repo root from {AppContext.BaseDirectory}");
+
+        var badPattern = new Regex(@":0\.[1-9]\b", RegexOptions.Compiled);
+        var offenders = new List<string>();
+        foreach (string file in Directory.EnumerateFiles(repoRoot, "*.cs", SearchOption.AllDirectories))
+        {
+            if (file.Contains($"{Path.DirectorySeparatorChar}obj{Path.DirectorySeparatorChar}") ||
+                file.Contains($"{Path.DirectorySeparatorChar}bin{Path.DirectorySeparatorChar}") ||
+                file.Contains($"{Path.DirectorySeparatorChar}Tests{Path.DirectorySeparatorChar}"))
+                continue;
+            string text = File.ReadAllText(file);
+            if (badPattern.IsMatch(text))
+                offenders.Add(Path.GetRelativePath(repoRoot, file));
+        }
+
+        Assert.Empty(offenders);
     }
 
     private static ModSessionDto MakeMod(string name, string archetype, double avgMs, long interactions, int roster) => new()

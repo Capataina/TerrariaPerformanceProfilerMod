@@ -7,6 +7,7 @@
     --font-sans: "Geist", "IBM Plex Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
     --font-mono: "Geist Mono", "JetBrains Mono", "SF Mono", ui-monospace, monospace;
     --ease-out-quint: cubic-bezier(0.23, 1, 0.32, 1);
+    --ease-morph: cubic-bezier(0.32, 0.72, 0, 1);
   }
 
   html {
@@ -20,20 +21,106 @@
   }
 }
 
-.drawer-enter {
-  transition: transform 200ms var(--ease-out-quint), opacity 180ms var(--ease-out-quint);
+/* Smooth GPU-friendly inline accordion (animates BOTH open AND close + multi-open). */
+.collapsible-grid {
+  display: grid;
+  grid-template-rows: 0fr;
+  transition: grid-template-rows 220ms var(--ease-morph);
 }
 
+.collapsible-grid[data-open="true"] {
+  grid-template-rows: 1fr;
+}
+
+.collapsible-clip {
+  overflow: hidden;
+  min-height: 0;
+}
+
+.collapsible-inner {
+  opacity: 0;
+  transform: translateY(-4px) scale(0.992);
+  transform-origin: top center;
+  transition:
+    opacity 180ms var(--ease-out-quint),
+    transform 220ms var(--ease-out-quint);
+}
+
+.collapsible-grid[data-open="true"] > .collapsible-clip > .collapsible-inner {
+  opacity: 1;
+  transform: translateY(0) scale(1);
+}
+
+/* Shared-layout sliding pill indicator for A -> B tab/filter transitions. */
+.sliding-pill {
+  transition:
+    transform 220ms var(--ease-morph),
+    width 220ms var(--ease-morph),
+    opacity 150ms var(--ease-out-quint);
+  will-change: transform, width;
+}
+
+/* View switch entrance (subtle 4px rise + fade, zero jarring jump). */
+@keyframes stageEnter {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.view-stage {
+  animation: stageEnter 190ms var(--ease-out-quint) both;
+}
+
+/* Tactile controls & micro-interactions (strictly 0px layout shift on hover). */
 .btn-press {
-  transition: background-color 140ms var(--ease-out-quint), border-color 140ms var(--ease-out-quint), color 140ms var(--ease-out-quint), transform 120ms var(--ease-out-quint);
+  transition:
+    background-color 140ms var(--ease-out-quint),
+    border-color 140ms var(--ease-out-quint),
+    color 140ms var(--ease-out-quint),
+    transform 120ms var(--ease-out-quint);
 }
 
 .btn-press:active {
-  transform: scale(0.98);
+  transform: scale(0.975);
+}
+
+.chevron-rot {
+  transition: transform 200ms var(--ease-out-quint), color 140ms var(--ease-out-quint);
+}
+
+.bar-grow {
+  transition: width 300ms var(--ease-out-quint);
+}
+
+.row-interactive {
+  transition: background-color 140ms var(--ease-out-quint), border-color 140ms var(--ease-out-quint);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .row-interactive:hover {
+    background-color: rgb(245 245 244 / 0.85);
+  }
+  .dark .row-interactive:hover {
+    background-color: rgb(41 37 36 / 0.55);
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .drawer-enter, .btn-press {
+  .collapsible-grid,
+  .collapsible-inner,
+  .sliding-pill,
+  .btn-press,
+  .chevron-rot,
+  .bar-grow,
+  .row-interactive {
     transition: none !important;
+  }
+  .view-stage {
+    animation: none !important;
   }
 }

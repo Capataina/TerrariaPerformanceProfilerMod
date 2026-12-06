@@ -77,8 +77,8 @@ public static class InsightsEngine
                 continue;
             }
 
-            // Content mod: aggregate engagement & cost across current + matching prior sessions.
-            long lifetimeInteractions = mod.Usage.TotalInteractions;
+            // Content mod: aggregate real gameplay engagement (excluding passive HUD UiTicks) across current + prior sessions.
+            long lifetimeInteractions = mod.Usage.ContentInteractions;
             int runsSeen = 1;
             int totalSeconds = current.DurationSeconds;
             double weightedMsSum = mod.AvgMs * current.DurationSeconds;
@@ -88,7 +88,7 @@ public static class InsightsEngine
                 if (past.SessionId == current.SessionId || past.DurationSeconds < 60) continue;
                 ModSessionDto? pm = past.Mods.FirstOrDefault(x => x.Name == mod.Name);
                 if (pm is null) continue;
-                lifetimeInteractions += pm.Usage.TotalInteractions;
+                lifetimeInteractions += pm.Usage.ContentInteractions;
                 runsSeen++;
                 totalSeconds += past.DurationSeconds;
                 weightedMsSum += pm.AvgMs * past.DurationSeconds;
@@ -105,7 +105,7 @@ public static class InsightsEngine
                 continue;
 
             double estFpsGain = EstimateFpsGain(current.Summary.AvgFrameMs, lifetimeAvgMs);
-            string hoursText = totalSeconds >= 3600 ? $"{totalSeconds / 3600.0:0.1}h" : $"{totalSeconds / 60}m";
+            string hoursText = totalSeconds >= 3600 ? $"{totalSeconds / 3600.0:0.0}h" : $"{totalSeconds / 60}m";
             string topHook = mod.TopHooks.Count > 0 ? $"Top hook: {mod.TopHooks[0].Name}" : "Always-on background hooks";
             string gainText = estFpsGain >= 0.5 ? $" · est. +{estFpsGain:0.0} FPS if removed" : "";
 
@@ -283,7 +283,7 @@ public static class InsightsEngine
                 ModName: null,
                 Headline: $"Memory climbing +{slope:0} MB/hr across this session",
                 Summary: $"Managed heap grew {current.Summary.RamStartMb:0} → {current.Summary.RamEndMb:0} MB without dropping back. Restarting tModLoader reclaims it.",
-                Evidence: $"OLS slope=+{slope:0.1} MB/hr over {n} min; earlyMean={earlyAvg:0} MB, lateMean={lateAvg:0} MB."));
+                Evidence: $"OLS slope=+{slope:0.0} MB/hr over {n} min; earlyMean={earlyAvg:0} MB, lateMean={lateAvg:0} MB."));
         }
     }
 
@@ -306,7 +306,7 @@ public static class InsightsEngine
             ModName: top3.FirstOrDefault()?.Name,
             Headline: $"Game running in slow-motion ({current.Summary.MedianFps:0.0} FPS · {current.Summary.AvgFrameMs:0.0} ms/t)",
             Summary: $"Exceeding the 16.7 ms 60 FPS frame budget. Heaviest contributors: {culprits}.",
-            Evidence: $"MedianFPS={current.Summary.MedianFps:0.1}; AvgFrame={current.Summary.AvgFrameMs:0.2} ms; VanillaResidual={current.Summary.VanillaResidualMs:0.2} ms."));
+            Evidence: $"MedianFPS={current.Summary.MedianFps:0.0}; AvgFrame={current.Summary.AvgFrameMs:0.00} ms; VanillaResidual={current.Summary.VanillaResidualMs:0.00} ms."));
     }
 
     // 9. Draw-Bound Mod

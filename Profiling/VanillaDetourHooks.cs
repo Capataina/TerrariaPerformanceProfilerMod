@@ -19,6 +19,7 @@ public static class VanillaDetourHooks
     private static readonly List<ILHook> Installed = new();
     private static readonly HashSet<MethodBase> WrappedMethods = new();
     private static Assembly? _selfAssembly;
+    private static OverheadGovernor? _governor;
     private static bool _subscribed;
 
     public static int OnDetourCount { get; private set; }
@@ -37,11 +38,12 @@ public static class VanillaDetourHooks
         }
     }
 
-    public static void InstallExisting(Mod selfMod)
+    public static void InstallExisting(Mod selfMod, OverheadGovernor? governor = null)
     {
         lock (Sync)
         {
             _selfAssembly = selfMod.Code;
+            _governor = governor;
             InstallExistingOnDetoursLocked(selfMod);
             InstallModCallOverridesLocked(selfMod);
             TrimScaffolding.Trim(Installed);
@@ -108,13 +110,15 @@ public static class VanillaDetourHooks
                 if (!WrappedMethods.Add(callMethod))
                     continue;
 
-                int hookId = HookTable.RegisterFixedHook(modId, HookCategory.CrossModCall, $"{m.Name}.Call");
+                string label = $"{m.Name}.Call";
+                int hookId = HookTable.RegisterFixedHook(modId, HookCategory.CrossModCall, label);
                 var ilHook = new ILHook(callMethod, il =>
                 {
-                    LoaderIlRewriter.RewriteFixedMethod(il.Method, modId, hookId, (int)HookCategory.CrossModCall);
+                    LoaderIlRewriter.RewriteFixedMethod(il.Method, modId, hookId, (int)HookCategory.CrossModCall, excludeOrigDelegate: false);
                 }, applyByDefault: true);
 
                 Installed.Add(ilHook);
+                _governor?.RegisterFixedHook(hookId, label, "Mod.Call", () => { try { ilHook.Undo(); } catch { } });
                 ModCallCount++;
             }
             catch (Exception ex)
@@ -164,10 +168,11 @@ public static class VanillaDetourHooks
 
             var ilHook = new ILHook(entry, il =>
             {
-                LoaderIlRewriter.RewriteFixedMethod(il.Method, modId, hookId, (int)HookCategory.VanillaDetours);
+                LoaderIlRewriter.RewriteFixedMethod(il.Method, modId, hookId, (int)HookCategory.VanillaDetours, excludeOrigDelegate: true);
             }, applyByDefault: true);
 
             Installed.Add(ilHook);
+            _governor?.RegisterFixedHook(hookId, display, "On.*", () => { try { ilHook.Undo(); } catch { } });
             OnDetourCount++;
         }
         catch (Exception ex)
@@ -193,6 +198,7 @@ public static class VanillaDetourHooks
             WrappedMethods.Clear();
             OnDetourCount = 0;
             ModCallCount = 0;
+            _governor = null;
             _selfAssembly = null;
         }
     }

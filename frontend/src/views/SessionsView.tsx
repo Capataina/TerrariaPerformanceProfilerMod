@@ -3,6 +3,7 @@ import { Download, GitCompare, History } from 'lucide-react';
 import { api } from '../api/client';
 import type { ModlistDiffResponse, SessionsResponse } from '../api/types';
 import { Badge, formatBytes, formatDuration } from '../components/Badge';
+import { Collapsible } from '../components/Collapsible';
 
 interface SessionsViewProps {
   data: SessionsResponse | null;
@@ -13,6 +14,7 @@ interface SessionsViewProps {
 export function SessionsView({ data, selectedSessionId, onViewSession }: SessionsViewProps) {
   const [compareIds, setCompareIds] = useState<string[]>([]);
   const [diff, setDiff] = useState<ModlistDiffResponse | null>(null);
+  const [renderedDiff, setRenderedDiff] = useState<ModlistDiffResponse | null>(null);
   const [diffError, setDiffError] = useState<string | null>(null);
 
   const sessions = data?.sessions ?? [];
@@ -37,6 +39,7 @@ export function SessionsView({ data, selectedSessionId, onViewSession }: Session
       .then((res) => {
         if (alive) {
           setDiff(res);
+          setRenderedDiff(res);
           setDiffError(null);
         }
       })
@@ -148,56 +151,58 @@ export function SessionsView({ data, selectedSessionId, onViewSession }: Session
         )}
       </section>
 
-      {/* Modlist A/B Diff Panel */}
+      {/* Modlist A/B Diff Panel (Animated Inline Expand/Collapse) */}
       {diffError && <p className="text-xs text-red-500">{diffError}</p>}
-      {diff && (
-        <section className="rounded-xl border border-stone-200 bg-white p-4 dark:border-stone-800 dark:bg-stone-900/70" data-testid="modlist-diff">
-          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-            <h2 className="text-xs font-semibold uppercase tracking-wider text-stone-500 dark:text-stone-400">
-              Modlist A/B Diff ({diff.sessionAId.slice(0, 15)} → {diff.sessionBId.slice(0, 15)})
-            </h2>
-            <div className="num flex flex-wrap items-center gap-4 text-xs">
-              <span>
-                FPS: {diff.fpsA.toFixed(1)} → {diff.fpsB.toFixed(1)}{' '}
-                <strong className={diff.fpsDeltaPct < -5 ? 'text-red-500' : diff.fpsDeltaPct > 5 ? 'text-emerald-500' : 'text-stone-400'}>
-                  ({diff.fpsDeltaPct >= 0 ? '+' : ''}{diff.fpsDeltaPct.toFixed(1)}%)
-                </strong>
-              </span>
-              <span>
-                Frame: {diff.frameMsA.toFixed(1)} → {diff.frameMsB.toFixed(1)} ms ({diff.frameMsDeltaPct >= 0 ? '+' : ''}{diff.frameMsDeltaPct.toFixed(1)}%)
-              </span>
-              <span>
-                RAM: {(diff.ramA / 1024).toFixed(2)} → {(diff.ramB / 1024).toFixed(2)} GB
-              </span>
+      <Collapsible open={diff !== null}>
+        {renderedDiff && (
+          <section className="rounded-xl border border-stone-200 bg-white p-4 dark:border-stone-800 dark:bg-stone-900/70" data-testid="modlist-diff">
+            <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+              <h2 className="text-xs font-semibold uppercase tracking-wider text-stone-500 dark:text-stone-400">
+                Modlist A/B Diff ({renderedDiff.sessionAId.slice(0, 15)} → {renderedDiff.sessionBId.slice(0, 15)})
+              </h2>
+              <div className="num flex flex-wrap items-center gap-4 text-xs">
+                <span>
+                  FPS: {renderedDiff.fpsA.toFixed(1)} → {renderedDiff.fpsB.toFixed(1)}{' '}
+                  <strong className={renderedDiff.fpsDeltaPct < -5 ? 'text-red-500' : renderedDiff.fpsDeltaPct > 5 ? 'text-emerald-500' : 'text-stone-400'}>
+                    ({renderedDiff.fpsDeltaPct >= 0 ? '+' : ''}{renderedDiff.fpsDeltaPct.toFixed(1)}%)
+                  </strong>
+                </span>
+                <span>
+                  Frame: {renderedDiff.frameMsA.toFixed(1)} → {renderedDiff.frameMsB.toFixed(1)} ms ({renderedDiff.frameMsDeltaPct >= 0 ? '+' : ''}{renderedDiff.frameMsDeltaPct.toFixed(1)}%)
+                </span>
+                <span>
+                  RAM: {(renderedDiff.ramA / 1024).toFixed(2)} → {(renderedDiff.ramB / 1024).toFixed(2)} GB
+                </span>
+              </div>
             </div>
-          </div>
 
-          {diff.changes.length === 0 ? (
-            <p className="text-xs text-stone-500 dark:text-stone-400">Identical modlist with negligible per-mod CPU shifts.</p>
-          ) : (
-            <div className="divide-y divide-stone-100 dark:divide-stone-800">
-              {diff.changes.map((c) => (
-                <div key={`${c.name}-${c.change}`} className="flex flex-wrap items-center justify-between gap-2 py-2 text-xs">
-                  <div className="flex items-center gap-2">
-                    <Badge tone={c.change === 'added' ? 'orange' : c.change === 'removed' ? 'emerald' : c.change === 'updated' ? 'blue' : 'amber'}>
-                      {c.change}
-                    </Badge>
-                    <span className="font-medium text-stone-900 dark:text-stone-100">{c.name}</span>
-                    {c.oldVersion && c.newVersion && c.oldVersion !== c.newVersion && (
-                      <span className="num text-stone-400">
-                        {c.oldVersion} → {c.newVersion}
-                      </span>
-                    )}
+            {renderedDiff.changes.length === 0 ? (
+              <p className="text-xs text-stone-500 dark:text-stone-400">Identical modlist with negligible per-mod CPU shifts.</p>
+            ) : (
+              <div className="divide-y divide-stone-100 dark:divide-stone-800">
+                {renderedDiff.changes.map((c) => (
+                  <div key={`${c.name}-${c.change}`} className="flex flex-wrap items-center justify-between gap-2 py-2 text-xs">
+                    <div className="flex items-center gap-2">
+                      <Badge tone={c.change === 'added' ? 'orange' : c.change === 'removed' ? 'emerald' : c.change === 'updated' ? 'blue' : 'amber'}>
+                        {c.change}
+                      </Badge>
+                      <span className="font-medium text-stone-900 dark:text-stone-100">{c.name}</span>
+                      {c.oldVersion && c.newVersion && c.oldVersion !== c.newVersion && (
+                        <span className="num text-stone-400">
+                          {c.oldVersion} → {c.newVersion}
+                        </span>
+                      )}
+                    </div>
+                    <span className={`num font-medium ${c.deltaMs > 0.2 ? 'text-red-500' : c.deltaMs < -0.2 ? 'text-emerald-500' : 'text-stone-500'}`}>
+                      {c.deltaMs >= 0 ? '+' : ''}{c.deltaMs.toFixed(2)} ms/t
+                    </span>
                   </div>
-                  <span className={`num font-medium ${c.deltaMs > 0.2 ? 'text-red-500' : c.deltaMs < -0.2 ? 'text-emerald-500' : 'text-stone-500'}`}>
-                    {c.deltaMs >= 0 ? '+' : ''}{c.deltaMs.toFixed(2)} ms/t
-                  </span>
-                </div>
-              ))}
-            </div>
-          )}
-        </section>
-      )}
+                ))}
+              </div>
+            )}
+          </section>
+        )}
+      </Collapsible>
     </div>
   );
 }

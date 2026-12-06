@@ -17,8 +17,10 @@ namespace PerformanceProfiler.Data;
 public sealed class SessionAggregator
 {
     public const int MaxTimelineMinutes = 720; // 12 hours at 1 bucket/minute
+    public const int MaxRecentSeconds = 30;  // 30-second live 1s bar stream
 
     private readonly List<TimelineMinuteDto> _minutes = new(64);
+    private readonly List<RecentSecondDto> _recentSeconds = new(MaxRecentSeconds + 1);
     private string _sessionId = string.Empty;
     private DateTime _startedUtc;
     private string _worldName = "Unknown";
@@ -40,14 +42,28 @@ public sealed class SessionAggregator
     private double[] _minModMs = Array.Empty<double>();
     private string? _minTopModName;
 
+    // Per-second accumulator for the live 30s stream.
+    private int _currentSecondOffset = -1;
+    private double _secFrameSum;
+    private double _secUpdateSum;
+    private double _secDrawSum;
+    private double _secVanillaSum;
+    private long _secAllocBytes;
+    private double _secLastRamMb;
+    private int _secTicks;
+    private bool _secHasSpike;
+    private bool _secHasStall;
+
     // Lock-free published snapshot read by HTTP worker threads via Volatile.Read.
     private SessionDocument? _publishedSnapshot;
     private SelfHealthSnapshot? _publishedHealth;
+    private RecentSecondDto[] _publishedRecentSeconds = Array.Empty<RecentSecondDto>();
     private MemorySnapshot _publishedMemory;
 
     public string SessionId => _sessionId;
     public SessionDocument? PublishedSnapshot => Volatile.Read(ref _publishedSnapshot);
     public SelfHealthSnapshot? PublishedHealth => Volatile.Read(ref _publishedHealth);
+    public RecentSecondDto[] PublishedRecentSeconds => Volatile.Read(ref _publishedRecentSeconds);
     public MemorySnapshot PublishedMemory => _publishedMemory;
     public IReadOnlyList<SessionDocument> History => _history;
 
@@ -69,9 +85,13 @@ public sealed class SessionAggregator
         _history = history;
 
         _minutes.Clear();
+        _recentSeconds.Clear();
+        Volatile.Write(ref _publishedRecentSeconds, Array.Empty<RecentSecondDto>());
         _currentMinuteIndex = 0;
+        _currentSecondOffset = -1;
         _minModMs = new double[roster.Length];
         ResetMinuteBucket();
+        ResetSecondBucket();
     }
 
     public bool RecordTickForTimeline(
@@ -105,6 +125,27 @@ public sealed class SessionAggregator
             for (int i = 0; i < n; i++)
                 _minModMs[i] += tickModMs[i];
             _minTopModName = FindMinuteTopMod(modNames, selfModId);
+
+            // Fold live 1-second bucket for the Overview 30s frame stream.
+            if (_currentSecondOffset < 0)
+                _currentSecondOffset = elapsedSeconds;
+            else if (elapsedSeconds > _currentSecondOffset && _secTicks > 0)
+            {
+                FlushSecondBucket(_currentSecondOffset);
+                _currentSecondOffset = elapsedSeconds;
+                ResetSecondBucket();
+            }
+
+            double modUpdateMs = Math.Max(0.0, frame.AttributedModMs - frame.DrawMs);
+            _secFrameSum += frame.RealFrameMs;
+            _secUpdateSum += modUpdateMs;
+            _secDrawSum += frame.DrawMs;
+            _secVanillaSum += frame.UnattributedMs;
+            _secAllocBytes += frame.AllocBytes;
+            _secLastRamMb = ramMb;
+            _secTicks++;
+            if (frame.IsSpike) _secHasSpike = true;
+            if (frame.IsStall) _secHasStall = true;
         }
         if (frame.IsStall) _minStalls++;
         if (frame.IsSpike) _minSpikes++;
@@ -259,7 +300,7 @@ public sealed class SessionAggregator
             RamEndMb = memory.ManagedHeapMb,
             WorkingSetMb = memory.WorkingSetMb,
             RamSlopeMbPerHr = memory.SlopeMbPerHour,
-            ProfilerSelfMs = Math.Round(selfMs + health.HarvestUsPerTick / 1000.0, 3),
+            ProfilerSelfMs = Math.Round(health.TotalSelfMs > 0 ? health.TotalSelfMs : selfMs + health.HarvestUsPerTick / 1000.0, 3),
             ProfilerRamMb = health.InstallRamDeltaMb
         };
 
@@ -294,6 +335,7 @@ public sealed class SessionAggregator
         var finalDoc = withInteractions with { Insights = insights };
 
         _publishedMemory = memory;
+        Volatile.Write(ref _publishedRecentSeconds, SnapshotRecentSeconds());
         Volatile.Write(ref _publishedHealth, health);
         Volatile.Write(ref _publishedSnapshot, finalDoc);
         return finalDoc;
@@ -312,13 +354,13 @@ public sealed class SessionAggregator
         if (info.Archetype == ModArchetype.Utility)
             return avgMs >= 1.5 ? "Heavy" : "Utility";
 
-        long totalUsage = usage.TotalInteractions;
+        long totalUsage = usage.ContentInteractions;
         int runs = 1;
         foreach (SessionDocument h in history)
         {
             ModSessionDto? pm = h.Mods.FirstOrDefault(x => x.Name == info.Name);
             if (pm is null) continue;
-            totalUsage += pm.Usage.TotalInteractions;
+            totalUsage += pm.Usage.ContentInteractions;
             runs++;
         }
 
@@ -360,5 +402,62 @@ public sealed class SessionAggregator
         _minBoss = null;
         _minTopModName = null;
         if (_minModMs.Length > 0) Array.Clear(_minModMs);
+    }
+
+    private void FlushSecondBucket(int secOffset)
+    {
+        if (_recentSeconds.Count >= MaxRecentSeconds)
+            _recentSeconds.RemoveAt(0);
+        int t = Math.Max(1, _secTicks);
+        double avgFrame = _secFrameSum / t;
+        _recentSeconds.Add(new RecentSecondDto(
+            SecondOffset: secOffset,
+            Fps: Math.Round(Math.Min(60.0, 1000.0 / Math.Max(0.5, avgFrame)), 1),
+            FrameMs: Math.Round(avgFrame, 2),
+            UpdateMs: Math.Round(_secUpdateSum / t, 2),
+            DrawMs: Math.Round(_secDrawSum / t, 2),
+            VanillaMs: Math.Round(_secVanillaSum / t, 2),
+            RamMb: Math.Round(_secLastRamMb, 1),
+            AllocKbPerSec: Math.Round(_secAllocBytes / 1024.0, 1),
+            HasSpike: _secHasSpike,
+            HasStall: _secHasStall));
+    }
+
+    private RecentSecondDto[] SnapshotRecentSeconds()
+    {
+        int extra = _secTicks > 0 && _currentSecondOffset >= 0 ? 1 : 0;
+        var list = new List<RecentSecondDto>(_recentSeconds.Count + extra);
+        list.AddRange(_recentSeconds);
+        if (extra == 1)
+        {
+            int t = Math.Max(1, _secTicks);
+            double avgFrame = _secFrameSum / t;
+            list.Add(new RecentSecondDto(
+                SecondOffset: _currentSecondOffset,
+                Fps: Math.Round(Math.Min(60.0, 1000.0 / Math.Max(0.5, avgFrame)), 1),
+                FrameMs: Math.Round(avgFrame, 2),
+                UpdateMs: Math.Round(_secUpdateSum / t, 2),
+                DrawMs: Math.Round(_secDrawSum / t, 2),
+                VanillaMs: Math.Round(_secVanillaSum / t, 2),
+                RamMb: Math.Round(_secLastRamMb, 1),
+                AllocKbPerSec: Math.Round(_secAllocBytes / 1024.0, 1),
+                HasSpike: _secHasSpike,
+                HasStall: _secHasStall));
+        }
+        if (list.Count > MaxRecentSeconds)
+            list.RemoveRange(0, list.Count - MaxRecentSeconds);
+        return list.ToArray();
+    }
+
+    private void ResetSecondBucket()
+    {
+        _secFrameSum = 0;
+        _secUpdateSum = 0;
+        _secDrawSum = 0;
+        _secVanillaSum = 0;
+        _secAllocBytes = 0;
+        _secTicks = 0;
+        _secHasSpike = false;
+        _secHasStall = false;
     }
 }

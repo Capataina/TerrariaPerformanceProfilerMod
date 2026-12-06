@@ -93,6 +93,30 @@ public sealed class ApiRouter
 
         bool warming = isLive && doc.DurationSeconds < InsightsEngine.WarmingSeconds;
         bool paused = isLive && (sys?.IsPausedUnfocused == true);
+        RecentSecondDto[] recentSeconds = isLive
+            ? (sys?.Aggregator.PublishedRecentSeconds ?? Array.Empty<RecentSecondDto>())
+            : Array.Empty<RecentSecondDto>();
+
+        var topMods = doc.Mods
+            .Where(m => !m.IsSelf)
+            .Take(6)
+            .Select(m => new
+            {
+                m.Name,
+                m.DisplayName,
+                m.Version,
+                m.Archetype,
+                m.AvgMs,
+                m.UpdateMs,
+                m.DrawMs,
+                m.SharePct,
+                m.AllocKbPerSec,
+                m.RamMb,
+                m.StatusTag,
+                sessionInteractions = m.Usage.InteractionsForArchetype(m.Archetype),
+                m.TopHooks
+            })
+            .ToList();
 
         return JsonOk(new
         {
@@ -102,14 +126,21 @@ public sealed class ApiRouter
             warming,
             warmingRemainingSec = warming ? Math.Max(0, InsightsEngine.WarmingSeconds - doc.DurationSeconds) : 0,
             degradedReason = health?.DegradedReason,
+            overheadStatus = health?.OverheadStatus ?? "ok",
+            estimatedProbeOverheadMs = health?.EstimatedProbeOverheadMs ?? 0.0,
+            probeCallsPerTick = health?.ProbeCallsPerTick ?? 0L,
+            attributionWarning = health?.AttributionWarning,
+            autoPausedCount = health?.AutoPausedHooks?.Length ?? 0,
             sessionId = doc.SessionId,
             worldName = doc.WorldName,
             durationSeconds = doc.DurationSeconds,
             cleanExit = doc.CleanExit,
             modCount = doc.ModCount,
             summary = doc.Summary,
+            topMods,
             topFindings = doc.Insights.Take(3).ToList(),
             totalFindings = doc.Insights.Count,
+            recentSeconds,
             timelineMinutes = doc.TimelineMinutes,
             recentStalls = doc.Stalls.Take(20).ToList()
         });
@@ -132,16 +163,18 @@ public sealed class ApiRouter
             if (past.SessionId == doc.SessionId || past.DurationSeconds < 60) continue;
             foreach (ModSessionDto pm in past.Mods)
             {
+                long pmInteractions = pm.Usage.InteractionsForArchetype(pm.Archetype);
                 if (lifetimeMap.TryGetValue(pm.Name, out var cur))
-                    lifetimeMap[pm.Name] = (cur.Runs + 1, cur.Usage + pm.Usage.TotalInteractions);
+                    lifetimeMap[pm.Name] = (cur.Runs + 1, cur.Usage + pmInteractions);
                 else
-                    lifetimeMap[pm.Name] = (1, pm.Usage.TotalInteractions);
+                    lifetimeMap[pm.Name] = (1, pmInteractions);
             }
         }
 
         var enriched = doc.Mods.Where(m => !m.IsSelf).Select(m =>
         {
             lifetimeMap.TryGetValue(m.Name, out var lt);
+            long sessionInteractions = m.Usage.InteractionsForArchetype(m.Archetype);
             return new
             {
                 m.Name,
@@ -158,9 +191,9 @@ public sealed class ApiRouter
                 m.SpikeCount,
                 m.StatusTag,
                 m.RosterTotal,
-                sessionInteractions = m.Usage.TotalInteractions,
+                sessionInteractions,
                 lifetimeRuns = lt.Runs + 1,
-                lifetimeInteractions = lt.Usage + m.Usage.TotalInteractions
+                lifetimeInteractions = lt.Usage + sessionInteractions
             };
         }).ToList();
 
@@ -317,6 +350,13 @@ public sealed class ApiRouter
             activeLazyHookCount = h.ActiveLazyHookCount,
             probeCallsPerTick = h.ProbeCallsPerTick,
             harvestUs = h.HarvestUsPerTick,
+            measuredNsPerProbe = h.MeasuredNsPerProbe,
+            estimatedProbeOverheadMs = h.EstimatedProbeOverheadMs,
+            totalSelfMs = h.TotalSelfMs,
+            overheadStatus = h.OverheadStatus,
+            attributionRatio = h.AttributionRatio,
+            attributionWarning = h.AttributionWarning,
+            autoPausedHooks = h.AutoPausedHooks,
             rssMb = h.RssMb,
             installRamDeltaMb = h.InstallRamDeltaMb
         });

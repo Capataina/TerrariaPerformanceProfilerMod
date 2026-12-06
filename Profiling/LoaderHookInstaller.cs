@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Reflection;
+using System.Threading;
 using MonoMod.RuntimeDetour;
 using PerformanceProfiler.Data.Primitives;
 using Terraria.ModLoader;
@@ -83,7 +84,7 @@ public static class LoaderHookInstaller
 
     public static int InstalledCount => InstalledHooks.Count;
 
-    public static (List<string> Matched, List<string> Skipped) InstallAll(Mod mod)
+    public static (List<string> Matched, List<string> Skipped) InstallAll(Mod mod, OverheadGovernor? governor = null)
     {
         Uninstall();
         var matched = new List<string>();
@@ -105,16 +106,34 @@ public static class LoaderHookInstaller
                 try
                 {
                     RewriteResult result = default;
+                    var allocatedSlots = new List<int>(2);
                     var hook = new ILHook(method, il =>
                     {
                         result = LoaderIlRewriter.RewriteLoaderMethod(il.Method, (callee, _) =>
-                            HookTable.RegisterLoaderSlot(loaderType.Name, callee.Name, category, isUi || UiHookNames.Contains(callee.Name)));
+                        {
+                            int slot = HookTable.RegisterLoaderSlot(loaderType.Name, callee.Name, category, isUi || UiHookNames.Contains(callee.Name));
+                            allocatedSlots.Add(slot);
+                            return slot;
+                        });
                     }, applyByDefault: true);
 
                     if (result.SitesInstrumented > 0 && result.Error is null)
                     {
                         InstalledHooks.Add(hook);
                         matched.Add(label);
+                        if (governor is not null && allocatedSlots.Count > 0)
+                        {
+                            int undone = 0;
+                            Action undoOnce = () =>
+                            {
+                                if (Interlocked.Exchange(ref undone, 1) == 0)
+                                {
+                                    try { hook.Undo(); } catch { }
+                                }
+                            };
+                            for (int s = 0; s < allocatedSlots.Count; s++)
+                                governor.RegisterLoaderSlotHook(allocatedSlots[s], label, undoOnce);
+                        }
                     }
                     else
                     {

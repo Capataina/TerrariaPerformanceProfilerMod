@@ -27,6 +27,7 @@ public sealed class ProfilerSystem : ModSystem
     public SessionAggregator Aggregator { get; } = new();
     public MemoryMonitor Memory { get; } = new();
     public ProfilerSelfHealth SelfHealth { get; } = new();
+    public OverheadGovernor Governor { get; } = new();
 
     private readonly ContextTracker _context = new();
     private Dictionary<string, ModRamEstimate> _tmlRam = new(StringComparer.Ordinal);
@@ -34,6 +35,7 @@ public sealed class ProfilerSystem : ModSystem
     private bool _worldActive;
     private bool _deferredStartPending;
     private int _ticksSincePublish;
+    private int _allocSampleTick;
     private long _lastCheckpointTs;
     private int _checkpointInFlight;
     private ContextSnapshot _lastContext;
@@ -47,12 +49,14 @@ public sealed class ProfilerSystem : ModSystem
         try
         {
             SelfHealth.MarkInstallStart();
+            double nsPerProbe = SelfHealth.CalibrateProbeCost();
+            Governor.Reset();
             ModRoster.Discover(Mod);
             HookTable.Reset(ModRoster.ResolveModId);
             PerModAttribution.Configure(ModRoster.Count);
 
-            var (matched, skipped) = LoaderHookInstaller.InstallAll(Mod);
-            VanillaDetourHooks.InstallExisting(Mod);
+            var (matched, skipped) = LoaderHookInstaller.InstallAll(Mod, Governor);
+            VanillaDetourHooks.InstallExisting(Mod, Governor);
 
             SelfHealth.MarkInstallEnd(
                 matched,
@@ -70,7 +74,7 @@ public sealed class ProfilerSystem : ModSystem
             SelfHealthSnapshot snap = SelfHealth.Snapshot(Memory.Snapshot().WorkingSetMb);
             Mod.Logger.Info(
                 $"[PerformanceProfiler] Armed {snap.MatchedLoaderCount} *Loader hooks (+{snap.OnDetourCount} On.*, +{snap.ModCallCount} Mod.Call; {snap.SkippedLoaderCount} skipped) " +
-                $"in {snap.InstallDurationMs:0.0} ms, +{snap.InstallRamDeltaMb:0.0} MB managed heap.");
+                $"in {snap.InstallDurationMs:0.0} ms, +{snap.InstallRamDeltaMb:0.0} MB managed heap (~{nsPerProbe:0.0} ns/probe).");
         }
         catch (Exception ex)
         {
@@ -102,6 +106,10 @@ public sealed class ProfilerSystem : ModSystem
 
         string[] names = ModRoster.Mods.Select(m => m.Name).ToArray();
         Collector.Reset(names, ModRoster.SelfModId);
+        // Sample managed allocations on 1 out of 4 ticks live (75% fewer Rosetta CLR calls, scaled cleanly in MetricCollector).
+        Collector.SetAllocSampleStride(4);
+        _allocSampleTick = 0;
+        ProbeStack.SampleAllocThisTick = true;
         PerModAttribution.Clear();
         ProbeStack.ResetThreadState();
         if (!Main.dedServ)
@@ -135,6 +143,7 @@ public sealed class ProfilerSystem : ModSystem
     public override void PreUpdateEntities()
     {
         if (!_worldActive) return;
+        ProbeStack.SampleAllocThisTick = (_allocSampleTick++ & 3) == 0;
         bool hasFocus = ReadHasFocus();
         Collector.BeginTick(hasFocus);
     }
@@ -166,7 +175,21 @@ public sealed class ProfilerSystem : ModSystem
             out double harvestUs,
             out long probeCalls);
 
-        SelfHealth.RecordTickHarvest(harvestUs, probeCalls);
+        int newlyPaused = Governor.EvaluateTick(
+            Collector.LastTickHookCalls,
+            Collector.LastTickLoaderSlotCalls,
+            probeCalls,
+            SelfHealth.MeasuredNsPerProbe);
+
+        AutoPausedHookInfo[]? pausedSnap = newlyPaused > 0 ? Governor.SnapshotPaused() : null;
+        if (newlyPaused > 0 && pausedSnap is not null)
+        {
+            AutoPausedHookInfo last = pausedSnap[^1];
+            Mod.Logger.Info(
+                $"[PerformanceProfiler] OverheadGovernor auto-paused {newlyPaused} high-frequency hook(s) (latest: {last.HookName}, {last.PeakCallsPerTick:N0} calls/tick, ~{last.EstimatedSavedMs:0.00} ms/t saved).");
+        }
+
+        SelfHealth.RecordTickHarvest(harvestUs, probeCalls, pausedSnap);
 
         int elapsedSec = (int)Math.Max(0, Collector.SessionElapsedSeconds);
         bool rolledMinute = Aggregator.RecordTickForTimeline(
@@ -248,7 +271,13 @@ public sealed class ProfilerSystem : ModSystem
     private SessionDocument PublishNow(bool cleanExit)
     {
         MemorySnapshot mem = Memory.Snapshot();
-        SelfHealthSnapshot health = SelfHealth.Snapshot(mem.WorkingSetMb);
+        double selfModMs = ModRoster.SelfModId >= 0 ? Collector.GetModAvgTotalMs(ModRoster.SelfModId) : 0.0;
+        double nonSelfModMs = 0.0;
+        for (int i = 0; i < ModRoster.Count; i++)
+            if (i != ModRoster.SelfModId) nonSelfModMs += Collector.GetModAvgTotalMs(i);
+        SelfHealth.UpdateAttributionIntegrity(nonSelfModMs, Collector.SessionAvgFrameMs, Collector.TotalTicks);
+
+        SelfHealthSnapshot health = SelfHealth.Snapshot(mem.WorkingSetMb, selfModMs);
         return Aggregator.BuildAndPublishSnapshot(Collector, mem, health, _tmlRam, cleanExit);
     }
 

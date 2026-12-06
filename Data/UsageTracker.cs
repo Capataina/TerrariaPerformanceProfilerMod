@@ -13,11 +13,14 @@ public readonly record struct ModUsageCounters(
     long BuffsApplied,
     long UiTicks)
 {
-    /// <summary>Total engagement signal across active use, encounters, and QoL UI hooks.</summary>
-    public long TotalInteractions =>
-        ItemsHeldTicks + EquippedTicks + BiomeTicks + ItemsCreated + NpcsKilled + BossesFought + BuffsApplied + UiTicks;
+    /// <summary>Gameplay content interactions excluding passive HUD/UI layer ticks.</summary>
+    public long ContentInteractions =>
+        ItemsHeldTicks + EquippedTicks + BiomeTicks + ItemsCreated + NpcsKilled + BossesFought + BuffsApplied;
 
-    public bool HasAnyEngagement => TotalInteractions > 0;
+    /// <summary>Total engagement signal including QoL UI hooks (only applicable to Utility mods).</summary>
+    public long TotalInteractions => ContentInteractions + UiTicks;
+
+    public bool HasAnyEngagement => ContentInteractions > 0;
 }
 
 /// <summary>
