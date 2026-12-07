@@ -81,14 +81,34 @@ export function TimelineChart({
   const xOf = (val: number) => padL + (points.length === 1 ? plotW / 2 : ((val - minX) / spanX) * plotW);
   const yOfFps = (fps: number) => padT + plotH - (Math.max(0, Math.min(64, fps)) / 64) * plotH;
 
-  const linePath = points
-    .map((p, i) => `${i === 0 ? 'M' : 'L'}${xOf(p.xVal).toFixed(1)},${yOfFps(p.fps).toFixed(1)}`)
-    .join(' ');
+  // Split into contiguous segments whenever minute buckets jump across a pause gap (>1 min)
+  // so the chart never draws a fake diagonal drop across missing minutes.
+  type ChartPoint = (typeof points)[number];
+  const segments: ChartPoint[][] = [];
+  const pauseGaps: { fromX: number; toX: number; minutes: number }[] = [];
+  for (let i = 0; i < points.length; i++) {
+    const p = points[i];
+    const prev = i > 0 ? points[i - 1] : null;
+    if (!prev || (useMinutes && p.xVal - prev.xVal > 1)) {
+      if (prev && useMinutes && p.xVal - prev.xVal > 1) {
+        pauseGaps.push({ fromX: prev.xVal, toX: p.xVal, minutes: p.xVal - prev.xVal - 1 });
+      }
+      segments.push([p]);
+    } else {
+      segments[segments.length - 1].push(p);
+    }
+  }
 
-  const areaPath =
-    points.length > 1
-      ? `${linePath} L${xOf(points[points.length - 1].xVal).toFixed(1)},${(padT + plotH).toFixed(1)} L${xOf(points[0].xVal).toFixed(1)},${(padT + plotH).toFixed(1)} Z`
-      : '';
+  const segmentPaths = segments.map((seg) => {
+    const line = seg
+      .map((p, i) => `${i === 0 ? 'M' : 'L'}${xOf(p.xVal).toFixed(1)},${yOfFps(p.fps).toFixed(1)}`)
+      .join(' ');
+    const area =
+      seg.length > 1
+        ? `${line} L${xOf(seg[seg.length - 1].xVal).toFixed(1)},${(padT + plotH).toFixed(1)} L${xOf(seg[0].xVal).toFixed(1)},${(padT + plotH).toFixed(1)} Z`
+        : '';
+    return { seg, line, area };
+  });
 
   // Identify contiguous boss fight bands on full-session timeline.
   const bossBands: { start: number; end: number; boss: string }[] = [];
@@ -177,9 +197,50 @@ export function TimelineChart({
           );
         })}
 
-        {/* Area + Line */}
-        {areaPath && <path d={areaPath} className="fill-emerald-500/10 dark:fill-emerald-500/12" />}
-        <path d={linePath} fill="none" className="stroke-emerald-600 dark:stroke-emerald-400" strokeWidth="2.2" strokeLinejoin="round" />
+        {/* Pause gap spans (when historical sessions contain multi-minute unfocused breaks) */}
+        {pauseGaps.map((g, idx) => {
+          const gx1 = xOf(g.fromX);
+          const gx2 = xOf(g.toX);
+          const gw = Math.max(0, gx2 - gx1);
+          return (
+            <g key={`gap-${idx}`}>
+              <rect
+                x={gx1}
+                y={padT}
+                width={gw}
+                height={plotH}
+                className="fill-stone-200/40 dark:fill-stone-800/35"
+              />
+              {gw >= 64 && (
+                <text
+                  x={gx1 + gw / 2}
+                  y={padT + plotH / 2}
+                  textAnchor="middle"
+                  className="fill-stone-400 text-[10px] dark:fill-stone-500"
+                >
+                  Paused ({g.minutes}m)
+                </text>
+              )}
+            </g>
+          );
+        })}
+
+        {/* Contiguous Area + Line segments */}
+        {segmentPaths.map(({ seg, line, area }, idx) => (
+          <g key={`seg-${idx}`}>
+            {area && <path d={area} className="fill-emerald-500/10 dark:fill-emerald-500/12" />}
+            {seg.length > 1 ? (
+              <path d={line} fill="none" className="stroke-emerald-600 dark:stroke-emerald-400" strokeWidth="2.2" strokeLinejoin="round" />
+            ) : (
+              <circle
+                cx={xOf(seg[0].xVal)}
+                cy={yOfFps(seg[0].fps)}
+                r="3.2"
+                className="fill-emerald-500"
+              />
+            )}
+          </g>
+        ))}
 
         {/* Hover scrub columns (clamped strictly inside plot bounds so 1-2 point graphs never steal neighbour clicks) */}
         {points.map((p, i) => {

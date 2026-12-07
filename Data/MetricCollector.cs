@@ -74,11 +74,18 @@ public sealed class MetricCollector
     private double _activeElapsedMs;
     private int _consecutiveSlowTicks;
     private bool _focusHeldAcrossGap = true;
+    private bool _observedUnfocused;
+    private bool _observedGamePaused;
 
     public bool TickOpen => _tickStartTs >= 0;
     public long TotalTicks { get; private set; }
     public double SessionElapsedSeconds => _sessionStartTs > 0
         ? (Stopwatch.GetTimestamp() - _sessionStartTs) / (double)Stopwatch.Frequency
+        : 0.0;
+    /// <summary>Active gameplay seconds excluding alt-tab/pause gaps.</summary>
+    public double ActivePlaySeconds => _activeElapsedMs / 1000.0;
+    public double SecondsSinceLastTick => _prevEndTs >= 0
+        ? (Stopwatch.GetTimestamp() - _prevEndTs) / (double)Stopwatch.Frequency
         : 0.0;
     public double SessionAvgFrameMs => TotalTicks > 0 ? _activeElapsedMs / TotalTicks : 16.67;
     public double RenderFps => _hasDrawSample && _drawPeriodEmaMs > 0.1 ? Math.Min(1000.0, 1000.0 / _drawPeriodEmaMs) : 0.0;
@@ -87,7 +94,11 @@ public sealed class MetricCollector
     public ReadOnlySpan<long> LastTickLoaderSlotCalls => _rawLoaderSlotCalls.AsSpan(0, Math.Min(_rawLoaderSlotCalls.Length, HookTable.LoaderSlotCount));
     public double BaselineFrameMs => _baselineFrameMs;
     public int ConsecutiveSlowTicks => _consecutiveSlowTicks;
-    public bool IsPausedUnfocused { get; private set; }
+    /// <summary>
+    /// True only when Terraria's game loop is actually paused (Esc/menu pause, OR unfocused with no
+    /// simulation ticks arriving for >1s). Unfocused Multiplayer/Host &amp; Play still ticks at 60 Hz and stays Live.
+    /// </summary>
+    public bool IsPausedUnfocused => _observedGamePaused || (_observedUnfocused && SecondsSinceLastTick > 1.0);
     public SpikeDetector Spikes => _spikes;
     public StallDetector Stalls => _stalls;
     public UsageTracker Usage => _usage;
@@ -146,7 +157,8 @@ public sealed class MetricCollector
         _activeElapsedMs = 0;
         _consecutiveSlowTicks = 0;
         _focusHeldAcrossGap = true;
-        IsPausedUnfocused = false;
+        _observedUnfocused = false;
+        _observedGamePaused = false;
         TotalTicks = 0;
     }
 
@@ -165,12 +177,21 @@ public sealed class MetricCollector
         _prevDrawTs = now;
     }
 
-    public void BeginTick(bool hasFocus)
+    public void ObserveWindowState(bool hasFocus, bool isPausedOrMenu)
+    {
+        _observedUnfocused = !hasFocus;
+        _observedGamePaused = isPausedOrMenu;
+        if (!hasFocus || isPausedOrMenu)
+            _focusHeldAcrossGap = false;
+    }
+
+    public void BeginTick(bool hasFocus, bool isPausedOrMenu = false)
     {
         long now = Stopwatch.GetTimestamp();
-        if (!hasFocus)
+        _observedUnfocused = !hasFocus;
+        _observedGamePaused = isPausedOrMenu;
+        if (!hasFocus || isPausedOrMenu)
             _focusHeldAcrossGap = false;
-        IsPausedUnfocused = !hasFocus;
         // When resuming after a long pause / alt-tab / game-menu gap (>250ms since previous EndTick),
         // discard draw/audio probes accumulated while Update wasn't ticking so they never spike tick N+1.
         if (_prevEndTs >= 0 && (now - _prevEndTs) * Time.TicksToMs > 250.0)
@@ -203,16 +224,10 @@ public sealed class MetricCollector
         PerModAttribution.HarvestLoaderSlotCalls(_rawLoaderSlotCalls);
 
         if (_matrixDim > 0)
-        {
             PerModAttribution.HarvestNestedMatrix(_rawNestedCalls, _rawNestedTicks);
-            for (int i = 0; i < _rawNestedCalls.Length; i++)
-            {
-                _totalNestedCalls[i] += _rawNestedCalls[i];
-                _totalNestedTicks[i] += _rawNestedTicks[i];
-            }
-        }
 
-        // Convert current interval's harvested mod attribution BEFORE stall/spike evaluation so culprit and interval align.
+        // Compute per-tick mod attribution into scratch buffers first, then evaluate whether this
+        // interval was a real gameplay frame or an alt-tab / pause / OS suspend gap.
         double attributedModMs = 0.0;
         double drawModMs = 0.0;
         long totalAllocBytes = 0;
@@ -227,6 +242,61 @@ public sealed class MetricCollector
 
             _tickModMs[i] = totMs;
             _tickModAllocKb[i] = bytes / 1024.0;
+            if (i != _selfModId)
+            {
+                attributedModMs += totMs;
+                drawModMs += drMs;
+                totalAllocBytes += bytes;
+            }
+        }
+
+        int secondOffset = (int)Math.Max(0, ActivePlaySeconds);
+        bool focusHeld = _focusHeldAcrossGap && !_observedUnfocused && !_observedGamePaused;
+        StallCause stallCause = _stalls.EvaluateGap(
+            gameUpdateCount, secondOffset, realFrameMs, _baselineFrameMs,
+            focusHeld, contextLabel, _tickModMs, _modNames, _selfModId,
+            out int g0, out int g1, out int g2);
+        // Reset latch for next interval based on current window state.
+        _focusHeldAcrossGap = !_observedUnfocused && !_observedGamePaused;
+
+        // Discard ONLY genuinely suspended intervals (long unfocused/paused gaps classified as ProcessSuspended,
+        // or explicit simulation pause/menu) — never discard smooth 60 Hz ticks during unfocused Multiplayer/Host & Play.
+        bool isSuspended = stallCause == StallCause.ProcessSuspended || _observedGamePaused;
+        if (isSuspended)
+        {
+            harvestUs = (Stopwatch.GetTimestamp() - harvestStart) * Time.TicksToUs;
+            return new TickFrame(
+                TickIndex: gameUpdateCount,
+                RealFrameMs: 0.0,
+                UpdateMs: 0.0,
+                DrawMs: 0.0,
+                AttributedModMs: 0.0,
+                UnattributedMs: 0.0,
+                AllocBytes: 0,
+                Gen0Delta: g0,
+                Gen1Delta: g1,
+                Gen2Delta: g2,
+                IsSpike: false,
+                IsStall: false,
+                IsPausedOrSuspended: true);
+        }
+
+        if (_matrixDim > 0)
+        {
+            for (int i = 0; i < _rawNestedCalls.Length; i++)
+            {
+                _totalNestedCalls[i] += _rawNestedCalls[i];
+                _totalNestedTicks[i] += _rawNestedTicks[i];
+            }
+        }
+
+        for (int i = 0; i < _modNames.Length; i++)
+        {
+            double upMs = _rawModUpdate[i] * Time.TicksToMs;
+            double drMs = _rawModDraw[i] * Time.TicksToMs;
+            double totMs = _tickModMs[i];
+            long bytes = _rawModBytes[i];
+
             _modTotalUpdateMs[i] += upMs;
             _modTotalDrawMs[i] += drMs;
             _modTotalAllocBytes[i] += bytes;
@@ -237,25 +307,8 @@ public sealed class MetricCollector
 
             if (_rawModUiCalls[i] > 0)
                 _usage.RecordUiTick(i);
-
-            if (i != _selfModId)
-            {
-                attributedModMs += totMs;
-                drawModMs += drMs;
-                totalAllocBytes += bytes;
-            }
         }
 
-        int secondOffset = (int)Math.Max(0, SessionElapsedSeconds);
-        StallCause stallCause = _stalls.EvaluateGap(
-            gameUpdateCount, secondOffset, realFrameMs, _baselineFrameMs,
-            _focusHeldAcrossGap, contextLabel, _tickModMs, _modNames, _selfModId,
-            out int g0, out int g1, out int g2);
-        _focusHeldAcrossGap = true;
-
-        bool isSuspended = stallCause == StallCause.ProcessSuspended;
-        if (isSuspended)
-            realFrameMs = Math.Max(updateWindowMs, 16.667);
         _activeElapsedMs += realFrameMs;
 
         for (int h = 0; h < activeHooks; h++)
@@ -270,13 +323,13 @@ public sealed class MetricCollector
         _stalls.RecordTickAllocations(_rawModBytes);
 
         // Update slow-motion streak (<90% of 60 FPS -> realFrameMs > 18.52 ms).
-        if (!isSuspended && realFrameMs > 18.52) _consecutiveSlowTicks++;
-        else if (!isSuspended) _consecutiveSlowTicks = 0;
+        if (realFrameMs > 18.52) _consecutiveSlowTicks++;
+        else _consecutiveSlowTicks = 0;
 
-        if (!isSuspended && realFrameMs > 0.5 && realFrameMs < 200.0)
+        if (realFrameMs > 0.5 && realFrameMs < 200.0)
             _baselineFrameMs = TotalTicks == 0 ? realFrameMs : _baselineFrameMs * 0.98 + realFrameMs * 0.02;
 
-        bool isSpike = !isSuspended && _spikes.OnTick(
+        bool isSpike = _spikes.OnTick(
             gameUpdateCount, secondOffset, realFrameMs, _baselineFrameMs, contextLabel,
             _tickModMs, _modEmaMs, _tickModAllocKb, _modNames, _selfModId);
 
@@ -293,8 +346,8 @@ public sealed class MetricCollector
             Gen1Delta: g1,
             Gen2Delta: g2,
             IsSpike: isSpike,
-            IsStall: stallCause is not (StallCause.None or StallCause.ProcessSuspended),
-            IsPausedOrSuspended: isSuspended);
+            IsStall: stallCause != StallCause.None,
+            IsPausedOrSuspended: false);
 
         _frames.Push(frame);
         TotalTicks++;
@@ -318,7 +371,7 @@ public sealed class MetricCollector
         ReadOnlySpan<double> perModDrawMs,
         ReadOnlySpan<long> perModAllocBytes)
     {
-        // Update per-mod arrays BEFORE stall evaluation so synthetic ticks align culprit with interval too.
+        // Compute per-mod scratch values BEFORE stall evaluation; accumulate totals only for non-suspended ticks.
         double attributed = 0, drawSum = 0;
         long bytesSum = 0;
         for (int i = 0; i < _modNames.Length; i++)
@@ -329,12 +382,6 @@ public sealed class MetricCollector
             double tot = u + d;
             _tickModMs[i] = tot;
             _tickModAllocKb[i] = b / 1024.0;
-            _modTotalUpdateMs[i] += u;
-            _modTotalDrawMs[i] += d;
-            _modTotalAllocBytes[i] += b;
-            _modEmaMs[i] = TotalTicks == 0 ? tot : _modEmaMs[i] * 0.95 + tot * 0.05;
-            if (bossActive) { _modBossMsSum[i] += tot; _modBossTicks[i]++; }
-            else { _modIdleMsSum[i] += tot; _modIdleTicks[i]++; }
             if (i != _selfModId) { attributed += tot; drawSum += d; bytesSum += b; }
         }
 
@@ -342,24 +389,46 @@ public sealed class MetricCollector
             tickIndex, secondOffset, realFrameMs, _baselineFrameMs, cpuDeltaMs, gcDeltaMs,
             gen2Delta, focusHeld, contextLabel, _tickModMs, _modNames, _selfModId);
 
+        // Discard ONLY ProcessSuspended gaps (never smooth <100ms unfocused Multiplayer ticks).
         bool isSuspended = cause == StallCause.ProcessSuspended;
-        double effectiveFrameMs = isSuspended ? 16.667 : realFrameMs;
+        if (isSuspended)
+        {
+            return new TickFrame(
+                tickIndex, 0, 0, 0, 0, 0, 0, 0, 0, gen2Delta,
+                IsSpike: false, IsStall: false, IsPausedOrSuspended: true);
+        }
+
+        for (int i = 0; i < _modNames.Length; i++)
+        {
+            double u = i < perModUpdateMs.Length ? perModUpdateMs[i] : 0;
+            double d = i < perModDrawMs.Length ? perModDrawMs[i] : 0;
+            long b = i < perModAllocBytes.Length ? perModAllocBytes[i] : 0;
+            double tot = u + d;
+            _modTotalUpdateMs[i] += u;
+            _modTotalDrawMs[i] += d;
+            _modTotalAllocBytes[i] += b;
+            _modEmaMs[i] = TotalTicks == 0 ? tot : _modEmaMs[i] * 0.95 + tot * 0.05;
+            if (bossActive) { _modBossMsSum[i] += tot; _modBossTicks[i]++; }
+            else { _modIdleMsSum[i] += tot; _modIdleTicks[i]++; }
+        }
+
+        double effectiveFrameMs = realFrameMs;
         _activeElapsedMs += effectiveFrameMs;
 
         _stalls.RecordTickAllocations(perModAllocBytes);
-        if (!isSuspended && effectiveFrameMs > 18.52) _consecutiveSlowTicks++;
-        else if (!isSuspended) _consecutiveSlowTicks = 0;
-        if (!isSuspended && effectiveFrameMs > 0.5 && effectiveFrameMs < 200.0)
+        if (effectiveFrameMs > 18.52) _consecutiveSlowTicks++;
+        else _consecutiveSlowTicks = 0;
+        if (effectiveFrameMs > 0.5 && effectiveFrameMs < 200.0)
             _baselineFrameMs = TotalTicks == 0 ? effectiveFrameMs : _baselineFrameMs * 0.98 + effectiveFrameMs * 0.02;
 
-        bool isSpike = !isSuspended && _spikes.OnTick(
+        bool isSpike = _spikes.OnTick(
             tickIndex, secondOffset, effectiveFrameMs, _baselineFrameMs, contextLabel,
             _tickModMs, _modEmaMs, _tickModAllocKb, _modNames, _selfModId);
 
         var frame = new TickFrame(
             tickIndex, effectiveFrameMs, Math.Max(0, effectiveFrameMs - drawSum), drawSum,
             attributed, Math.Max(0, effectiveFrameMs - attributed), bytesSum,
-            0, 0, gen2Delta, isSpike, cause is not (StallCause.None or StallCause.ProcessSuspended), isSuspended);
+            0, 0, gen2Delta, isSpike, cause != StallCause.None, false);
         _frames.Push(frame);
         TotalTicks++;
         return frame;
@@ -420,21 +489,26 @@ public sealed class MetricCollector
         if (count == 0) return (60.0, 60.0, 16.67, 16.67);
 
         var ms = new double[count];
+        int active = 0;
         double sum = 0;
         for (int i = 0; i < count; i++)
         {
-            double f = Math.Max(0.5, _frames[i].RealFrameMs);
-            ms[i] = f;
+            TickFrame fr = _frames[i];
+            if (fr.IsPausedOrSuspended) continue;
+            double f = Math.Max(0.5, fr.RealFrameMs);
+            ms[active++] = f;
             sum += f;
         }
-        Array.Sort(ms);
-        double medianMs = ms[count / 2];
-        double p95Ms = ms[(int)Math.Min(count - 1, count * 0.95)];
-        double p99Ms = ms[(int)Math.Min(count - 1, count * 0.99)];
+        if (active == 0) return (60.0, 60.0, 16.67, 16.67);
 
-        double medianFps = Math.Min(1000.0, 1000.0 / Math.Max(0.5, medianMs));
-        double p1Fps = Math.Min(1000.0, 1000.0 / Math.Max(0.5, p99Ms));
-        return (Math.Round(medianFps, 1), Math.Round(p1Fps, 1), Math.Round(sum / count, 2), Math.Round(p95Ms, 2));
+        Array.Sort(ms, 0, active);
+        double medianMs = ms[active / 2];
+        double p95Ms = ms[(int)Math.Min(active - 1, active * 0.95)];
+        double p99Ms = ms[(int)Math.Min(active - 1, active * 0.99)];
+
+        double medianFps = Math.Min(60.0, 1000.0 / Math.Max(0.5, medianMs));
+        double p1Fps = Math.Min(60.0, 1000.0 / Math.Max(0.5, p99Ms));
+        return (Math.Round(medianFps, 1), Math.Round(p1Fps, 1), Math.Round(sum / active, 2), Math.Round(p95Ms, 2));
     }
 
     private void EnsureHookBuffers(int required)

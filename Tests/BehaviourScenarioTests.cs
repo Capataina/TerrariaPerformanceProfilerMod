@@ -82,7 +82,7 @@ public sealed class BehaviourScenarioTests
         InsightDto? libCard = libFindings.FirstOrDefault(f => f.Id == "draw-bound-SilkyUIFramework");
         Assert.NotNull(libCard);
         Assert.Contains("used by Quality of Terraria", libCard!.Headline);
-        Assert.Contains("ImproveGame", libCard.Action);
+        Assert.Contains("Quality of Terraria", libCard.Action);
     }
 
     [Fact]
@@ -131,6 +131,73 @@ public sealed class BehaviourScenarioTests
         StallEvent gcEvt = stalls.Single(s => s.Cause == StallCause.MajorGc);
         Assert.Equal("AllocHog", gcEvt.Culprits[0].ModName);
         Assert.All(stalls.Where(s => s.Cause == StallCause.MainThreadFreeze), s => Assert.Equal("FreezeMod", s.Culprits[0].ModName));
+    }
+
+    [Fact]
+    public void AltTabWithBackgroundGc_NeverCreatesZeroFpsOrInflatedFrameBudget()
+    {
+        // Real bug regression: 10-minute alt-tab (599,930 ms) with 1,031 ms background Gen2 GC
+        // must classify as ProcessSuspended and leave FPS, Frame Budget, and Stalls untouched.
+        var collector = new MetricCollector();
+        collector.Reset(new[] { "SilkyUIFramework", "CalamityMod" }, selfModId: -1);
+
+        // 120 steady 30 FPS ticks (33.3 ms each -> ~4s active play).
+        for (int t = 0; t < 120; t++)
+        {
+            collector.RecordSyntheticTick(
+                t, t / 30, realFrameMs: 33.3, cpuDeltaMs: 30.0, gcDeltaMs: 0, gen2Delta: 0,
+                focusHeld: true, bossActive: false, "Forest · Day",
+                new[] { 1.0, 2.0 }, new[] { 9.0, 5.0 }, new long[] { 2_000, 10_000 });
+        }
+
+        // Simulate 10-minute alt-tab with background Gen2 GC (1,031 ms across 599,930 ms gap) + unfocused draw time.
+        long ticksBefore = collector.TotalTicks;
+        double modDrawBefore = collector.GetModAvgDrawMs(0);
+        TickFrame resumed = collector.RecordSyntheticTick(
+            121, 604, realFrameMs: 599_930.0, cpuDeltaMs: 1200.0, gcDeltaMs: 1031.6, gen2Delta: 2,
+            focusHeld: false, bossActive: false, "Forest · Day",
+            new[] { 0.0, 0.0 }, new[] { 400.0, 200.0 }, new long[] { 0, 0 });
+
+        Assert.True(resumed.IsPausedOrSuspended);
+        Assert.False(resumed.IsStall);
+        Assert.Equal(ticksBefore, collector.TotalTicks);
+        Assert.Equal(modDrawBefore, collector.GetModAvgDrawMs(0), 4);
+        Assert.Equal(0, collector.Stalls.TotalStallCount);
+        Assert.Equal(1, collector.Stalls.AltTabsIgnoredCount);
+
+        // Active play time stays ~4s (NOT 604s), FPS stays ~30 (NOT 0), and AvgFrameMs stays ~33.3 ms (NOT 300+ ms).
+        Assert.InRange(collector.ActivePlaySeconds, 3.5, 4.5);
+        var (medianFps, _, avgFrameMs, _) = collector.ComputeWindowFrameStats();
+        Assert.InRange(medianFps, 29.0, 31.0);
+        Assert.InRange(avgFrameMs, 32.0, 35.0);
+
+        // Unfocused Multiplayer / Host & Play ticking smoothly at 60 Hz (16.7 ms) MUST STILL BE RECORDED!
+        TickFrame mpTick = collector.RecordSyntheticTick(
+            122, 4, realFrameMs: 16.7, cpuDeltaMs: 14.0, gcDeltaMs: 0, gen2Delta: 0,
+            focusHeld: false, bossActive: false, "Forest · Day",
+            new[] { 1.0, 2.0 }, new[] { 4.0, 3.0 }, new long[] { 1_000, 2_000 });
+        Assert.False(mpTick.IsPausedOrSuspended);
+        Assert.Equal(ticksBefore + 1, collector.TotalTicks);
+
+        // Exercise production ObserveWindowState -> BeginTick -> EndTick focus latch path directly.
+        var liveCollector = new MetricCollector();
+        liveCollector.Reset(new[] { "ModA" }, selfModId: -1);
+        liveCollector.BeginTick(hasFocus: true, isPausedOrMenu: false);
+        liveCollector.EndTick(1, "Forest · Day", false, out _, out _);
+        Assert.Equal(1, liveCollector.TotalTicks);
+        // Simulate game paused via Esc/menu observed on DoDraw:
+        liveCollector.ObserveWindowState(hasFocus: true, isPausedOrMenu: true);
+        Assert.True(liveCollector.IsPausedUnfocused);
+        liveCollector.BeginTick(hasFocus: true, isPausedOrMenu: true);
+        TickFrame pausedTick = liveCollector.EndTick(2, "Forest · Day", false, out _, out _);
+        Assert.True(pausedTick.IsPausedOrSuspended);
+        Assert.Equal(1, liveCollector.TotalTicks);
+
+        // Also verify unfocused-with-0.15% GC even if focus flag wasn't cleared (e.g., OS sleep):
+        StallCause osSleepWithTinyGc = StallDetector.ClassifyCause(
+            wallMs: 225_581.9, gcMs: 369.1, gen2Delta: 1, cpuMs: 500.0,
+            recentStallsInLast5s: 0, baselineMs: 33.3, focusHeldAcrossGap: true);
+        Assert.Equal(StallCause.ProcessSuspended, osSleepWithTinyGc);
     }
 
     [Fact]

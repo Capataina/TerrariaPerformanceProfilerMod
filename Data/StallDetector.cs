@@ -182,23 +182,29 @@ public sealed class StallDetector
         double baselineMs,
         bool focusHeldAcrossGap)
     {
-        // Evaluate positive GC and active CPU evidence BEFORE suspension heuristics so genuine
-        // multi-second GC pauses or focused freezes are never discarded as alt-tabs.
-        if (gcMs > wallMs * 0.45 || (gen2Delta > 0 && gcMs >= 50.0))
+        // Invariant: if the window lost focus or was paused at ANY point across this gap,
+        // it is NEVER a real gameplay stall — even if background GC ran during a 10-minute alt-tab.
+        if (!focusHeldAcrossGap)
+            return StallCause.ProcessSuspended;
+
+        // Require GC to account for a meaningful share of the actual pause so routine background GC
+        // during a long OS suspend/sleep never gets mislabelled as a multi-minute GC stall.
+        bool gcDominates = gcMs >= wallMs * 0.35 || (wallMs <= 1500.0 && gen2Delta > 0 && gcMs >= 50.0);
+        if (gcDominates)
             return gen2Delta > 0 ? StallCause.MajorGc : StallCause.MinorGc;
 
         bool cpuActive = cpuMs >= wallMs * 0.25;
         if (wallMs >= SuspendCeilingMs)
-            return (focusHeldAcrossGap && cpuActive) ? StallCause.MainThreadFreeze : StallCause.ProcessSuspended;
+            return cpuActive ? StallCause.MainThreadFreeze : StallCause.ProcessSuspended;
 
         bool cpuStarved = cpuMs < wallMs * 0.2;
         bool isLone = recentStallsInLast5s <= 2;
 
         if (cpuStarved && isLone && wallMs >= baselineMs * LongSuspendMultiplier)
-            return focusHeldAcrossGap ? StallCause.MainThreadFreeze : StallCause.ProcessSuspended;
+            return StallCause.MainThreadFreeze;
 
         if (cpuStarved && isLone)
-            return focusHeldAcrossGap ? StallCause.MainThreadFreeze : StallCause.ProcessSuspended;
+            return StallCause.MainThreadFreeze;
 
         return wallMs >= 200.0 ? StallCause.MainThreadFreeze : StallCause.LongFrame;
     }

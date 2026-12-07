@@ -176,7 +176,7 @@ public sealed class SessionAggregator
         bool cleanExit,
         int? overrideDurationSeconds = null)
     {
-        int duration = overrideDurationSeconds ?? (int)Math.Max(0, collector.SessionElapsedSeconds);
+        int duration = overrideDurationSeconds ?? (int)Math.Max(0, collector.ActivePlaySeconds);
         var (medianFps, p1Fps, avgFrameMs, p95FrameMs) = collector.ComputeWindowFrameStats();
 
         // Build per-mod rows.
@@ -282,6 +282,7 @@ public sealed class SessionAggregator
             .ToList();
 
         // Compute VanillaResidualMs on the same lifetime window as per-mod lifetime averages.
+        // Suspended alt-tab gaps are excluded upstream in MetricCollector, keeping SessionAvgFrameMs clean.
         double vanillaResidual = Math.Max(0, collector.SessionAvgFrameMs - totalNonSelfMs);
         var summary = new SessionSummaryDto
         {

@@ -184,6 +184,18 @@ export function OverviewView({
         </button>
       )}
 
+      {data.paused && (
+        <div
+          data-testid="paused-banner"
+          className="flex items-center gap-2.5 rounded-lg border border-stone-300/90 bg-stone-100/90 px-4 py-2.5 text-xs text-stone-700 dark:border-stone-700 dark:bg-stone-900/90 dark:text-stone-300"
+        >
+          <Clock className="h-4 w-4 shrink-0 text-amber-500" />
+          <span>
+            <strong>Terraria is paused or unfocused</strong> — live numbers are held at your last active frame. Alt-tab time is automatically excluded from FPS, Frame Budget, and freezes.
+          </span>
+        </div>
+      )}
+
       {data.warming && (
         <div className="flex items-center gap-2.5 rounded-lg border border-amber-300/80 bg-amber-50 px-4 py-2.5 text-xs text-amber-800 dark:border-amber-900/80 dark:bg-amber-950/40 dark:text-amber-300">
           <Clock className="h-4 w-4 shrink-0" />

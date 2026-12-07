@@ -1,13 +1,13 @@
-Find out which mods are lagging your world — and which heavy ones you aren't even using.
+A lightweight local browser profiler for modded Terraria.
 
-Performance Profiler runs an always-on, lightweight local browser dashboard (press F9 in-game or click Live Browser Dashboard in ModConfig) showing:
-- Actionable "What You Should Do" insights (unused heavy content mods, mod conflicts, post-update drops)
-- Per-mod CPU (Update vs. Draw), top 5 hooks, allocation churn, RAM estimates, Dependency Map & Conflict Heatmap
-- Lag spike & freeze forensics (GC pauses, freezes, ignoring alt-tabs)
-- Crash-safe session history, A/B modlist diff, 1-file HTML export, and opt-outable bug-report diagnostics
+Press F9 in-game (or click Live Browser Dashboard in Mod Configuration) to open the dashboard on 127.0.0.1:
+- Per-mod CPU time (Update vs. Draw), top 5 hooks, memory churn, RAM estimates, dependency tree, and conflict heatmap
+- Freeze and lag spike logging (GC pauses and freezes, ignoring alt-tabs)
+- Unused heavy content mod detection (while protecting QoL/utility mods)
+- Local session history, side-by-side modlist comparison, HTML export, and opt-outable bug report diagnostics
 
-100% read-only, localhost-only (127.0.0.1), zero telemetry, open source (MIT).
-Built & tested solo on macOS — bug reports and feature requests from players & mod devs are very welcome!
+Read-only, localhost-only, zero telemetry, open source (MIT).
+Built and tested solo on macOS; bug reports and suggestions from players and mod devs are welcome.
 
 Website: https://capataina.dev/performance-profiler
-GitHub & Issues: https://github.com/Capataina/TerrariaPerformanceProfilerMod
+GitHub: https://github.com/Capataina/TerrariaPerformanceProfilerMod

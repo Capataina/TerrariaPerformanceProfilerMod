@@ -29,11 +29,13 @@ export function MemoryTrendChart({ minutes, recentSeconds }: MemoryTrendChartPro
   const useMinutes = minutes.length >= 2;
   const points = useMinutes
     ? minutes.map((m) => ({
+        xVal: m.minute,
         label: `min ${m.minute}`,
         ramMb: m.ramMb,
         allocKb: null as number | null,
       }))
-    : recentSeconds.map((s) => ({
+    : recentSeconds.map((s, idx) => ({
+        xVal: idx,
         label: formatDuration(s.secondOffset),
         ramMb: s.ramMb,
         allocKb: s.allocKbPerSec,
@@ -65,16 +67,31 @@ export function MemoryTrendChart({ minutes, recentSeconds }: MemoryTrendChartPro
   const yMin = Math.max(0, minRam - span * 0.15);
   const yMax = yMin + span;
 
-  const xOf = (i: number) => padL + (points.length === 1 ? plotW / 2 : (i / (points.length - 1)) * plotW);
+  const minX = points[0].xVal;
+  const maxX = Math.max(minX + 1, points[points.length - 1].xVal);
+  const spanX = Math.max(1, maxX - minX);
+  const xOfVal = (v: number) => padL + (points.length === 1 ? plotW / 2 : ((v - minX) / spanX) * plotW);
+  const xOf = (i: number) => xOfVal(points[i].xVal);
   const yOf = (mb: number) => padT + plotH - ((mb - yMin) / Math.max(1, yMax - yMin)) * plotH;
 
-  const linePath = points
-    .map((p, i) => `${i === 0 ? 'M' : 'L'}${xOf(i).toFixed(1)},${yOf(p.ramMb).toFixed(1)}`)
-    .join(' ');
-  const areaPath =
-    points.length > 1
-      ? `${linePath} L${xOf(points.length - 1).toFixed(1)},${(padT + plotH).toFixed(1)} L${xOf(0).toFixed(1)},${(padT + plotH).toFixed(1)} Z`
-      : '';
+  const segments: Array<typeof points> = [];
+  for (let i = 0; i < points.length; i++) {
+    const p = points[i];
+    const prev = i > 0 ? points[i - 1] : null;
+    if (!prev || (useMinutes && p.xVal - prev.xVal > 1)) {
+      segments.push([p]);
+    } else {
+      segments[segments.length - 1].push(p);
+    }
+  }
+  const segmentPaths = segments.map((seg) => {
+    const line = seg.map((p, i) => `${i === 0 ? 'M' : 'L'}${xOfVal(p.xVal).toFixed(1)},${yOf(p.ramMb).toFixed(1)}`).join(' ');
+    const area =
+      seg.length > 1
+        ? `${line} L${xOfVal(seg[seg.length - 1].xVal).toFixed(1)},${(padT + plotH).toFixed(1)} L${xOfVal(seg[0].xVal).toFixed(1)},${(padT + plotH).toFixed(1)} Z`
+        : '';
+    return { seg, line, area };
+  });
 
   const hovered = hoverIdx !== null && hoverIdx < points.length ? points[hoverIdx] : points[points.length - 1];
 
@@ -116,8 +133,16 @@ export function MemoryTrendChart({ minutes, recentSeconds }: MemoryTrendChartPro
           );
         })}
 
-        {areaPath && <path d={areaPath} className="fill-blue-500/10 dark:fill-blue-500/12" />}
-        <path d={linePath} fill="none" className="stroke-blue-600 dark:stroke-blue-400" strokeWidth="2.2" strokeLinejoin="round" />
+        {segmentPaths.map(({ seg, line, area }, idx) => (
+          <g key={`mem-seg-${idx}`}>
+            {area && <path d={area} className="fill-blue-500/10 dark:fill-blue-500/12" />}
+            {seg.length > 1 ? (
+              <path d={line} fill="none" className="stroke-blue-600 dark:stroke-blue-400" strokeWidth="2.2" strokeLinejoin="round" />
+            ) : (
+              <circle cx={xOfVal(seg[0].xVal)} cy={yOf(seg[0].ramMb)} r="3.2" className="fill-blue-500" />
+            )}
+          </g>
+        ))}
 
         {points.map((p, i) => {
           const x = xOf(i);

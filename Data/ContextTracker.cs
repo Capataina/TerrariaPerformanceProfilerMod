@@ -49,6 +49,29 @@ public sealed class ContextTracker
 
     private int _lastBossNpcType = -1;
 
+    // Vanilla Player.Zone* flags that describe raw depth/candle/utility states rather than named biomes.
+    private static readonly HashSet<string> NonBiomeZoneNames = new(StringComparer.Ordinal)
+    {
+        "DirtLayerHeight", "RockLayerHeight", "OverworldHeight", "SkyHeight",
+        "NormalSpace", "NormalUnderground", "NormalCaverns",
+        "PeaceCandle", "WaterCandle", "ShadowCandle",
+        "OldOneArmy", "TowerNebula", "TowerSolar", "TowerStardust", "TowerVortex",
+        "Forest", "Purity"
+    };
+
+    private static string HumanizeZoneName(string raw)
+    {
+        return raw switch
+        {
+            "Corrupt" => "Corruption",
+            "Glowshroom" => "Glowing Mushroom",
+            "UnderworldHeight" => "Underworld",
+            "LihzhardTemple" => "Jungle Temple",
+            "UndergroundDesert" => "Underground Desert",
+            _ => string.Concat(raw.Select((ch, i) => i > 0 && char.IsUpper(ch) && !char.IsUpper(raw[i - 1]) ? $" {ch}" : ch.ToString()))
+        };
+    }
+
     public void Initialize()
     {
         try
@@ -58,9 +81,10 @@ public sealed class ContextTracker
                 .Where(p => p.Name.StartsWith("Zone", StringComparison.Ordinal)
                             && p.PropertyType == typeof(bool)
                             && p.GetMethod is not null
-                            && p.GetIndexParameters().Length == 0)
+                            && p.GetIndexParameters().Length == 0
+                            && !NonBiomeZoneNames.Contains(p.Name.Substring(4)))
                 .OrderBy(p => p.Name, StringComparer.Ordinal)
-                .Select(p => (p.Name.Substring(4), (Func<Player, bool>)Delegate.CreateDelegate(typeof(Func<Player, bool>), p.GetMethod!)))
+                .Select(p => (HumanizeZoneName(p.Name.Substring(4)), (Func<Player, bool>)Delegate.CreateDelegate(typeof(Func<Player, bool>), p.GetMethod!)))
                 .ToArray();
 
             _modBiomeFlagsField = typeof(Player).GetField(
@@ -143,13 +167,24 @@ public sealed class ContextTracker
 
                 if (activeModBiomeMod < 0)
                 {
+                    bool matchedBiome = false;
                     for (int i = 0; i < _vanillaZones.Length; i++)
                     {
                         if (_vanillaZones[i].Getter(player))
                         {
                             biome = _vanillaZones[i].Name;
+                            matchedBiome = true;
                             break;
                         }
+                    }
+
+                    if (!matchedBiome)
+                    {
+                        if (player.ZoneSkyHeight) biome = "Space";
+                        else if (player.ZoneUnderworldHeight) biome = "Underworld";
+                        else if (player.ZoneRockLayerHeight) biome = "Cavern";
+                        else if (player.ZoneDirtLayerHeight) biome = "Underground";
+                        else biome = "Forest";
                     }
                 }
             }

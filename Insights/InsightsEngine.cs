@@ -58,6 +58,7 @@ public static class InsightsEngine
         foreach (ModSessionDto mod in current.Mods)
         {
             if (mod.IsSelf) continue;
+            string modLabel = LabelOf(mod);
 
             // QoL / Utility Guard (S11): Utility mods (0 registered items/NPCs/biomes) are NEVER flagged "Unused".
             if (string.Equals(mod.Archetype, "Utility", StringComparison.OrdinalIgnoreCase))
@@ -66,18 +67,18 @@ public static class InsightsEngine
                 {
                     string depHint = FormatRequiredByHint(mod, current);
                     string depAction = mod.RequiredBy.Count > 0
-                        ? $" (required by {string.Join(", ", mod.RequiredBy.Take(2))} — disable those together if you remove it)"
+                        ? $" (required by {FormatRequiredByList(mod, current)} — disable those together if you remove it)"
                         : "";
                     string action = mod.DrawMs > mod.UpdateMs
-                        ? $"Open {mod.Name}'s Mod Config and turn down visual effects, blur, or HUD overlays{depAction}."
-                        : $"Open {mod.Name}'s Mod Config and check for background scan or auto-feature toggles{depAction}.";
+                        ? $"Open {modLabel}'s Mod Config and turn down visual effects, blur, or HUD overlays{depAction}."
+                        : $"Open {modLabel}'s Mod Config and check for background scan or auto-feature toggles{depAction}.";
                     findings.Add(new InsightDto(
                         Id: $"heavy-utility-{mod.Name}",
                         Category: "UnusedOverhead",
                         Severity: "amber",
                         Confidence: "medium",
                         ModName: mod.Name,
-                        Headline: $"{mod.Name}{depHint} is taking {mod.SharePct:0}% of your mod load ({mod.AvgMs:0.0} ms)",
+                        Headline: $"{modLabel}{depHint} is taking {mod.SharePct:0}% of your mod load ({mod.AvgMs:0.0} ms)",
                         Summary: $"Helper/library mod using {mod.UpdateMs:0.0} ms on gameplay and {mod.DrawMs:0.0} ms on graphics every frame.",
                         Evidence: $"Archetype=Utility (protected from Unused flag); avg={mod.AvgMs:0.00} ms/t, alloc={mod.AllocKbPerSec:0} KB/s.",
                         Action: action));
@@ -122,10 +123,10 @@ public static class InsightsEngine
                 Severity: multiRunConfirmed && lifetimeAvgMs >= 0.8 ? "red" : "orange",
                 Confidence: multiRunConfirmed ? "high" : "medium",
                 ModName: mod.Name,
-                Headline: $"Disable {mod.Name} to save {lifetimeAvgMs:0.0} ms/frame{gainText}",
+                Headline: $"Disable {modLabel} to save {lifetimeAvgMs:0.0} ms/frame{gainText}",
                 Summary: $"You haven't used any of its items, bosses, or biomes across {runsSeen} {(runsSeen == 1 ? "run" : "runs")} ({hoursText}), yet it still runs in the background.",
                 Evidence: $"Archetype=Content ({mod.RosterTotal} registered entries); 0 items/NPCs/biomes/bosses touched across {runsSeen} runs ({totalSeconds}s); avg={lifetimeAvgMs:0.00} ms/t.",
-                Action: $"Turn off {mod.Name} in tModLoader → Workshop → Manage Mods if you aren't using its content."));
+                Action: $"Turn off {modLabel} in tModLoader → Workshop → Manage Mods if you aren't using its content."));
         }
     }
 
@@ -310,10 +311,10 @@ public static class InsightsEngine
             return;
 
         var top3 = current.Mods.Where(m => !m.IsSelf && m.AvgMs > 0.2).OrderByDescending(m => m.AvgMs).Take(3).ToList();
-        string culprits = top3.Count > 0 ? string.Join(", ", top3.Select(m => $"{m.Name} ({m.AvgMs:0.0}ms)")) : "vanilla/unattributed work";
+        string culprits = top3.Count > 0 ? string.Join(", ", top3.Select(m => $"{LabelOf(m)} ({m.AvgMs:0.0}ms)")) : "vanilla/unattributed work";
 
         string slowAction = top3.Count > 0
-            ? $"Start by checking {top3[0].Name}'s config settings (or test disabling it), and try lowering Video Settings → Lighting / Wave Quality."
+            ? $"Start by checking {LabelOf(top3[0])}'s config settings (or test disabling it), and try lowering Video Settings → Lighting / Wave Quality."
             : "Lower Terraria's Video Settings (Lighting, Wave Quality, Parallax, or resolution) — most of the load is coming from base graphics.";
 
         findings.Add(new InsightDto(
@@ -337,9 +338,11 @@ public static class InsightsEngine
             double drawShare = mod.DrawMs / Math.Max(0.01, mod.AvgMs);
             if (drawShare < 0.60) continue;
 
+            string modLabel = LabelOf(mod);
             string depHint = FormatRequiredByHint(mod, current);
+            bool isUtility = string.Equals(mod.Archetype, "Utility", StringComparison.OrdinalIgnoreCase);
             string depAction = mod.RequiredBy.Count > 0
-                ? $" (this library is required by {string.Join(", ", mod.RequiredBy.Take(2))})"
+                ? $" ({(isUtility ? "this library is " : "")}required by {FormatRequiredByList(mod, current)})"
                 : "";
             findings.Add(new InsightDto(
                 Id: $"draw-bound-{mod.Name}",
@@ -347,21 +350,29 @@ public static class InsightsEngine
                 Severity: mod.DrawMs >= 2.0 ? "orange" : "info",
                 Confidence: "high",
                 ModName: mod.Name,
-                Headline: $"{mod.Name}{depHint} is heavy on graphics ({drawShare * 100:0}% visual effects · {mod.DrawMs:0.0} ms)",
+                Headline: $"{modLabel}{depHint} is heavy on graphics ({drawShare * 100:0}% visual effects · {mod.DrawMs:0.0} ms)",
                 Summary: "Almost all of this mod's lag comes from screen drawing, shaders, blur, or overlays rather than world simulation.",
                 Evidence: $"Draw={mod.DrawMs:0.00} ms/t vs Update={mod.UpdateMs:0.00} ms/t ({drawShare * 100:0.0}% draw).",
-                Action: $"Open {mod.Name}'s Mod Config and turn down shaders, blur, lighting, or particle effects{depAction}."));
+                Action: $"Open {modLabel}'s Mod Config and turn down shaders, blur, lighting, or particle effects{depAction}."));
         }
     }
 
-    private static string FormatRequiredByHint(ModSessionDto mod, SessionDocument doc)
+    private static string LabelOf(ModSessionDto mod) =>
+        string.IsNullOrWhiteSpace(mod.DisplayName) ? mod.Name : mod.DisplayName;
+
+    private static string FormatRequiredByList(ModSessionDto mod, SessionDocument doc)
     {
-        if (mod.RequiredBy.Count == 0) return "";
         var names = mod.RequiredBy.Take(2).Select(r =>
-            doc.Mods.FirstOrDefault(x => x.Name == r)?.DisplayName ?? r);
+        {
+            ModSessionDto? found = doc.Mods.FirstOrDefault(x => x.Name == r);
+            return found is not null && !string.IsNullOrWhiteSpace(found.DisplayName) ? found.DisplayName : r;
+        });
         string extra = mod.RequiredBy.Count > 2 ? $" +{mod.RequiredBy.Count - 2}" : "";
-        return $" (used by {string.Join(", ", names)}{extra})";
+        return $"{string.Join(", ", names)}{extra}";
     }
+
+    private static string FormatRequiredByHint(ModSessionDto mod, SessionDocument doc) =>
+        mod.RequiredBy.Count == 0 ? "" : $" (used by {FormatRequiredByList(mod, doc)})";
 
     private static double EstimateFpsGain(double currentFrameMs, double modMs)
     {

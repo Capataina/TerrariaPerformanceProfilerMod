@@ -45,6 +45,16 @@ public sealed class ProfilerSystem : ModSystem
     public bool IsWorldActive => _worldActive;
     public bool IsPausedUnfocused => Collector.IsPausedUnfocused;
 
+    /// <summary>
+    /// Called continuously from On_Main.DoDraw (which keeps firing even when Single Player
+    /// pauses Update ticks during alt-tab or Esc pause), keeping live pause state accurate.
+    /// </summary>
+    public void ObserveWindowState(bool hasFocus, bool isPausedOrMenu)
+    {
+        if (!_worldActive || Main.dedServ) return;
+        Collector.ObserveWindowState(hasFocus, isPausedOrMenu);
+    }
+
     public override void PostSetupContent()
     {
         Instance = this;
@@ -147,13 +157,13 @@ public sealed class ProfilerSystem : ModSystem
     {
         if (!_worldActive) return;
         ProbeStack.SampleAllocThisTick = (_allocSampleTick++ & 3) == 0;
-        bool hasFocus = ReadHasFocus();
-        Collector.BeginTick(hasFocus);
+        ReadWindowState(out bool hasFocus, out bool isPausedOrMenu);
+        Collector.BeginTick(hasFocus, isPausedOrMenu);
     }
 
     public override void PostDrawInterface(SpriteBatch spriteBatch)
     {
-        if (!_worldActive) return;
+        if (!_worldActive || Collector.IsPausedUnfocused) return;
         Collector.OnDrawFrame();
     }
 
@@ -167,16 +177,19 @@ public sealed class ProfilerSystem : ModSystem
         if (!_worldActive || !Collector.TickOpen)
             return;
 
-        _lastContext = _context.SampleAndTrackUsage(Collector.Usage);
         long updateCount = 0;
         try { updateCount = (long)Main.GameUpdateCount; } catch { }
 
         TickFrame frame = Collector.EndTick(
             updateCount,
-            _lastContext.Label,
+            string.IsNullOrEmpty(_lastContext.PrimaryBiome) ? "Forest" : _lastContext.Label,
             bossActive: !string.IsNullOrEmpty(_lastContext.ActiveBoss),
             out double harvestUs,
             out long probeCalls);
+
+        // Only mutate usage/context counters on accepted gameplay frames (skip discarded alt-tab resume transitions).
+        if (!frame.IsPausedOrSuspended)
+            _lastContext = _context.SampleAndTrackUsage(Collector.Usage);
 
         // Never run the frequency governor on paused/alt-tab/hitch ticks (>100ms) where multiple draw frames
         // accumulated before Update resumed — prevents false auto-pausing of normal 1-per-frame hooks.
@@ -201,8 +214,8 @@ public sealed class ProfilerSystem : ModSystem
 
         SelfHealth.RecordTickHarvest(harvestUs, probeCalls, pausedSnap);
 
-        int elapsedSec = (int)Math.Max(0, Collector.SessionElapsedSeconds);
-        bool rolledMinute = Aggregator.RecordTickForTimeline(
+        int elapsedSec = (int)Math.Max(0, Collector.ActivePlaySeconds);
+        bool rolledMinute = !frame.IsPausedOrSuspended && Aggregator.RecordTickForTimeline(
             frame,
             elapsedSec,
             _lastContext.PrimaryBiome,
@@ -291,16 +304,23 @@ public sealed class ProfilerSystem : ModSystem
         return Aggregator.BuildAndPublishSnapshot(Collector, mem, health, _tmlRam, cleanExit);
     }
 
-    private static bool ReadHasFocus()
+    private static void ReadWindowState(out bool hasFocus, out bool isPausedOrMenu)
     {
         try
         {
-            if (Main.dedServ) return true;
-            return Main.hasFocus;
+            if (Main.dedServ)
+            {
+                hasFocus = true;
+                isPausedOrMenu = false;
+                return;
+            }
+            hasFocus = Main.hasFocus;
+            isPausedOrMenu = Main.gamePaused || Main.gameMenu;
         }
         catch
         {
-            return true;
+            hasFocus = true;
+            isPausedOrMenu = false;
         }
     }
 }

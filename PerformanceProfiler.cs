@@ -64,6 +64,12 @@ public sealed class PerformanceProfiler : Mod
 
     private static void TrackDrawPhase(On_Main.orig_DoDraw orig, Main self, Microsoft.Xna.Framework.GameTime gameTime)
     {
+        // Observe window focus and pause state on every draw frame because PreUpdateEntities stops
+        // running while Single Player is unfocused or paused — this ensures alt-tab gaps are always caught.
+        ProfilerSystem.Instance?.ObserveWindowState(
+            hasFocus: Main.hasFocus,
+            isPausedOrMenu: Main.gamePaused || Main.gameMenu);
+
         Data.PerModAttribution.CurrentPhaseIsUpdate = false;
         try
         {

@@ -1,40 +1,40 @@
 [h1]Performance Profiler[/h1]
-[b]Find out which mods are lagging your world — and which heavy ones you aren't even using.[/b]
+A lightweight local browser profiler for modded Terraria.
 
-Press [b]F9[/b] in-game (or open [b]Mod Configuration -> Performance Profiler -> Live Browser Dashboard[/b]) to launch a live dashboard in your browser. Instead of dumping raw profiling tables on you, it pairs [b]what each mod costs[/b] with [b]how much you actually interact with it[/b] across your playthrough — so if a content mod has sat untouched while eating your FPS, it tells you straight.
+Press [b]F9[/b] in-game (or open [b]Mod Configuration -> Performance Profiler -> Live Browser Dashboard[/b]) to see what each mod is actually costing in CPU time, RAM, and freezes. It also tracks how much you interact with your content mods over time, so if a heavy mod has been sitting in your pack unused for hours, it points that out too.
 
-[url=https://capataina.dev/performance-profiler]Read the full write-up on my website[/url] · [url=https://github.com/Capataina/TerrariaPerformanceProfilerMod]Open Source on GitHub (MIT)[/url]
+[url=https://capataina.dev/performance-profiler]Project page & write-up[/url] | [url=https://github.com/Capataina/TerrariaPerformanceProfilerMod]Source code on GitHub (MIT)[/url]
 
 [hr][/hr]
-[h2]What It Shows You[/h2]
+[h2]What you get[/h2]
 [list]
-[*][b]Actionable "What You Should Do" Insights[/b] — Flags expensive content mods you barely touch (while protecting QoL/utility mods), spots mods that co-spike or call heavily into each other, and catches FPS drops after modlist changes.
-[*][b]Per-Mod CPU, Allocs, RAM & Dependencies[/b] — Clean Gameplay (Update) vs. Graphics (Draw) split, top 5 heaviest hooks per mod, allocation churn, tModLoader RAM estimates, a Mod Dependency Map, and a Mod × Mod Conflict Heatmap.
-[*][b]Lag Spike & Freeze Forensics[/b] — Catches GC pauses, main-thread freezes, and slow-motion boss fights (automatically ignoring alt-tabs and OS sleep) with the exact culprits at the worst tick.
-[*][b]Session History, A/B Diff & 1-File HTML Export[/b] — Browse past runs (including crash-survived 60s checkpoints), compare any two modlists side by side, and export a single self-contained HTML report for Discord or Reddit troubleshooting.
+[*][b]Overview & recommendations[/b] - Shows FPS over time, memory over time, freezes, and plain suggestions on what to tweak or disable. Protects QoL and utility mods from being flagged as unused.
+[*][b]Per-mod breakdown[/b] - Gameplay (Update) vs. graphics (Draw) time, top 5 hooks per mod, memory allocations, tModLoader RAM estimates, a mod dependency tree, and a mod conflict heatmap.
+[*][b]Freeze & lag spike tracking[/b] - Logs GC pauses and main-thread freezes with the mods responsible, while ignoring alt-tabs and pause menus.
+[*][b]Session history & sharing[/b] - Saves past runs locally (including crashes), lets you compare two modlists side by side, and exports a single HTML file you can share when asking for help.
 [/list]
 
-[h2]Quick Setup[/h2]
+[h2]How to use it[/h2]
 [olist]
-[*]Subscribe, enable [b]Performance Profiler[/b] in tModLoader, and reload.
-[*]Load any world and press [b]F9[/b] — or open [b]Mod Configuration -> Performance Profiler -> Live Browser Dashboard[/b].
+[*]Subscribe, enable [b]Performance Profiler[/b], and reload mods.
+[*]Load into a world and press [b]F9[/b] (or use the button inside Mod Configuration).
 [/olist]
-[i]Tip: Single Player pauses when you alt-tab. Put the dashboard on a second monitor, or use Multiplayer -> Host & Play to watch it live while playing solo.[/i]
+[i]Note: Single Player pauses when you alt-tab. Put the dashboard on a second monitor, or host locally via Multiplayer -> Host & Play if you want to watch numbers update while playing.[/i]
 
 [hr][/hr]
-[h2]Lightweight & Safe by Design[/h2]
+[h2]Performance & privacy[/h2]
 [list]
-[*][b]Minimal footprint[/b] — Instruments tModLoader's central loader doorways (~120 hooks total, not tens of thousands) with an automatic Overhead Governor that unhooks runaway per-tile storms to 0 ns residual cost.
-[*][b]Read-only[/b] — Never edits save files or alters gameplay.
-[*][b]100% local & zero telemetry[/b] — Serves strictly on localhost (127.0.0.1) and stores capped local JSON summaries (~2.5 MB max). Nothing ever leaves your machine unless you explicitly export it.
-[*][b]Open source (MIT)[/b] — Inspect every line of code on [url=https://github.com/Capataina/TerrariaPerformanceProfilerMod]GitHub[/url].
+[*][b]Low overhead[/b] - Hooks tModLoader's central loader methods (~116 hooks) rather than every mod method individually, and automatically unhooks runaway per-tile calls if overhead climbs.
+[*][b]Read-only[/b] - Does not modify saves, world data, or gameplay.
+[*][b]Local only[/b] - Runs on 127.0.0.1 with zero telemetry and keeps capped JSON history (~2.5 MB max).
+[*][b]Open source (MIT)[/b] - Full source is on [url=https://github.com/Capataina/TerrariaPerformanceProfilerMod]GitHub[/url].
 [/list]
 
 [hr][/hr]
-[h2]Bug Reports, Feature Requests & v1.0 Notes[/h2]
+[h2]Bugs, feature ideas & v1.0 notes[/h2]
 [list]
-[*][b]Found a bug?[/b] Click [b]Report Bug[/b] in the top bar of the dashboard to export an opt-outable, zero-PII [b].json[/b] diagnostic bundle (or copy a 10-line summary). Open a [url=https://github.com/Capataina/TerrariaPerformanceProfilerMod/issues/new/choose]GitHub Issue[/url] and drag-and-drop the file — or paste the 10-line summary into the pinned [b]Bug Reports[/b] thread in Discussions above if you don't use GitHub.
-[*][b]Have a feature request?[/b] Drop it on [url=https://github.com/Capataina/TerrariaPerformanceProfilerMod/issues/new/choose]GitHub Issues[/url] or in the pinned [b]Feature Requests[/b] Discussion thread.
+[*][b]Reporting a bug:[/b] Click [b]Report Bug[/b] in the top bar of the dashboard. You can uncheck any section you don't want to share (it never includes your world name, username, or file paths), then either download the small .json file for [url=https://github.com/Capataina/TerrariaPerformanceProfilerMod/issues/new/choose]GitHub Issues[/url] or copy the short summary into the pinned [b]Bug Reports[/b] discussion here.
+[*][b]Feature requests:[/b] Drop ideas on [url=https://github.com/Capataina/TerrariaPerformanceProfilerMod/issues/new/choose]GitHub[/url] or in the pinned [b]Feature Requests[/b] thread.
 [/list]
 
-[b]v1.0 Limitations:[/b] I built and tested v1 solo on my MacBook — there may be platform quirks on Windows/Linux, rough edges on massive modpacks, or missing metrics. I scoped v1 around the things I thought would be most immediately useful, and I'm completely open to bug reports and suggestions to make this better for both players and mod developers.
+[b]Limitations:[/b] I built and tested v1.0 solo on my MacBook, so there may be bugs on Windows/Linux or edge cases on huge modpacks. I scoped v1 around what I thought would be most useful first, and I'm open to feedback from both players and mod devs to improve it.
