@@ -33,6 +33,7 @@ interface OverviewViewProps {
   data: OverviewResponse | null;
   sessionId: string | null;
   refreshKey: number;
+  modDisplayNames?: Record<string, string>;
   onGoToInsights: () => void;
   onGoToMods: () => void;
   onJumpToMod: (modName: string) => void;
@@ -50,6 +51,7 @@ export function OverviewView({
   data,
   sessionId,
   refreshKey,
+  modDisplayNames = {},
   onGoToInsights,
   onGoToMods,
   onJumpToMod,
@@ -389,7 +391,7 @@ export function OverviewView({
             </div>
             <div className="num flex justify-between text-xs text-stone-500 dark:text-stone-400">
               <span>{s.gcStallCount} memory · {s.freezeStallCount} lag</span>
-              <span>{s.spikeCount} spikes</span>
+              <span>{s.spikeCount} {s.spikeCount === 1 ? 'spike' : 'spikes'}</span>
             </div>
           </div>
         </div>
@@ -518,7 +520,7 @@ export function OverviewView({
                           <Badge tone={statusTagTone(m.statusTag)}>{playerStatusLabel(m.statusTag)}</Badge>
                           {m.requiredBy && m.requiredBy.length > 0 && (
                             <span className="truncate text-[11px] text-stone-400 dark:text-stone-500">
-                              used by {m.requiredBy.slice(0, 2).join(', ')}
+                              used by {m.requiredBy.slice(0, 2).map((r) => modDisplayNames[r] ?? r).join(', ')}
                               {m.requiredBy.length > 2 ? ` +${m.requiredBy.length - 2}` : ''}
                             </span>
                           )}
@@ -555,7 +557,7 @@ export function OverviewView({
           <div>
             <h2 className="text-sm font-semibold text-stone-900 dark:text-stone-100">Freezes &amp; Stutters Log</h2>
             <p className="text-xs text-stone-500 dark:text-stone-400">
-              Click any freeze to see which mod caused it and what to do ({s.altTabsIgnored} alt-tabs filtered out automatically)
+              Click any freeze to see which mod caused it and what to do ({s.altTabsIgnored} {s.altTabsIgnored === 1 ? 'alt-tab' : 'alt-tabs'} filtered out automatically)
             </p>
           </div>
           {expandedStalls.size > 0 && (

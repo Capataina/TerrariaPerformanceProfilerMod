@@ -113,6 +113,11 @@ export function App() {
     setTab('mods');
   }, []);
 
+  const modDisplayNames: Record<string, string> = {};
+  if (mods?.mods) {
+    for (const m of mods.mods) modDisplayNames[m.name] = m.displayName;
+  }
+
   const selfMs = overview?.summary?.profilerSelfMs ?? 0;
   const selfMb = overview?.summary?.profilerRamMb ?? 0;
   const overheadStatus = overview?.overheadStatus ?? 'ok';
@@ -254,6 +259,7 @@ export function App() {
               data={overview}
               sessionId={selectedSessionId}
               refreshKey={refreshTick}
+              modDisplayNames={modDisplayNames}
               onGoToInsights={() => setTab('insights')}
               onGoToMods={() => setTab('mods')}
               onJumpToMod={jumpToMod}

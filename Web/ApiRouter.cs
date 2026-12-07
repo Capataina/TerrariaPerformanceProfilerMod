@@ -40,6 +40,9 @@ public sealed class ApiRouter
         if (methodAndPath is "GET /" or "GET /index.html")
             return (200, "text/html; charset=utf-8", _indexHtmlBytes);
 
+        if (methodAndPath == "GET /favicon.ico")
+            return (204, "image/x-icon", Array.Empty<byte>());
+
         if (methodAndPath == "GET /api/overview")
             return HandleOverview(query);
 

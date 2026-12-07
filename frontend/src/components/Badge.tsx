@@ -71,7 +71,7 @@ export function playerStatusLabel(tag: string): string {
     case 'GC':
       return 'Memory Stutter';
     case 'Active':
-      return 'Using Often';
+      return 'In Use';
     case 'Utility':
       return 'QoL Helper';
     case 'Warming':

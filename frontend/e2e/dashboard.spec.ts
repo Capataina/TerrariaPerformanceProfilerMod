@@ -55,11 +55,11 @@ test.describe('Performance Profiler Dashboard (Inline Multi-Open Drawers, Motion
       await expect(page.locator('[data-testid^="stall-inline-"]').first()).toBeVisible();
     }
 
-    // Inline multi-open Freezes & Stutters on Overview
+    // Inline multi-open Freezes & Stutters on Overview (ensure 2 distinct rows open without re-toggling pin selection)
     const stallRows = page.locator('[data-testid^="stall-row-"]');
     if ((await stallRows.count()) >= 2) {
-      await stallRows.nth(0).click();
-      await stallRows.nth(1).click();
+      if ((await stallRows.nth(0).getAttribute('aria-expanded')) !== 'true') await stallRows.nth(0).click();
+      if ((await stallRows.nth(1).getAttribute('aria-expanded')) !== 'true') await stallRows.nth(1).click();
       await expect(page.locator('[data-testid^="stall-inline-"]')).toHaveCount(2);
     }
 

@@ -1,8 +1,5 @@
 Keybinds.OpenDashboard.DisplayName: Open Performance Dashboard
-
-Chat: {
-	WorldJoinHint: "[Performance Profiler] Dashboard ready — press F9 or open Mod Configuration -> Performance Profiler -> Live Browser Dashboard."
-}
+Chat.WorldJoinHint: "[Performance Profiler] Dashboard ready — press F9 or open Mod Configuration -> Performance Profiler -> Live Browser Dashboard."
 
 Configs: {
 	ProfilerConfig: {

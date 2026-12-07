@@ -79,6 +79,12 @@ export function ModsView({
     return list;
   }, [mods, search, filter, sortBy]);
 
+  const modDisplayNames = useMemo(() => {
+    const map: Record<string, string> = {};
+    for (const m of mods) map[m.name] = m.displayName;
+    return map;
+  }, [mods]);
+
   const maxMs = Math.max(0.1, ...mods.map((m) => m.avgMs));
   const visibleRows = showAllTail || search.trim().length > 0 || filter !== 'all' ? filtered : filtered.slice(0, DEFAULT_VISIBLE);
   const hiddenTailCount = Math.max(0, filtered.length - visibleRows.length);
@@ -199,7 +205,9 @@ export function ModsView({
                       <div className="truncate font-medium text-stone-900 dark:text-stone-100">{m.displayName}</div>
                       <div className="truncate text-[11px] text-stone-400">
                         {m.name} · v{m.version}
-                        {m.requiredBy && m.requiredBy.length > 0 ? ` · used by ${m.requiredBy.slice(0, 2).join(', ')}` : ''}
+                        {m.requiredBy && m.requiredBy.length > 0
+                          ? ` · used by ${m.requiredBy.slice(0, 2).map((r) => modDisplayNames[r] ?? r).join(', ')}`
+                          : ''}
                       </div>
                     </div>
                     <div className="flex items-center gap-2">
