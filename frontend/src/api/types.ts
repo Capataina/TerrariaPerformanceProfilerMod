@@ -309,3 +309,40 @@ export interface ModlistDiffResponse {
   ramB: number;
   changes: ModDiffEntry[];
 }
+
+export interface DiagnosticExportOptions {
+  includeMods: boolean;
+  includeHealth: boolean;
+  includeSession: boolean;
+  includeEnvironment: boolean;
+}
+
+export interface DiagnosticExportResponse {
+  bundle: {
+    schemaVersion: number;
+    generatedUtc: string;
+    includedSections: DiagnosticExportOptions;
+    environment: {
+      modVersion: string;
+      tModLoaderVersion: string;
+      dotNetRuntime: string;
+      osPlatform: string;
+      osDescription: string;
+      osArchitecture: string;
+      cpuCores: number;
+      totalSystemRamGb: number | null;
+    } | null;
+    health: Record<string, unknown> | null;
+    mods: Array<{
+      name: string;
+      displayName: string;
+      version: string;
+      archetype: string;
+      isSelf: boolean;
+      dependsOn: string[];
+      requiredBy: string[];
+    }> | null;
+    session: Record<string, unknown> | null;
+  };
+  plainTextSummary: string;
+}

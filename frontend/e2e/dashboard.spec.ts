@@ -77,10 +77,38 @@ test.describe('Performance Profiler Dashboard (Inline Multi-Open Drawers, Motion
     await page.getByTestId('health-pill').click();
     await expect(page.getByTestId('health-inline-panel')).toHaveCount(0);
 
-    // Mods tab + Dependency Map + Conflict Heatmap + multi-open inline drawers
+    // Inline Report Bug & Opt-Out Diagnostic Export drawer
+    await page.getByTestId('report-bug-pill').click();
+    await expect(page.getByTestId('report-bug-panel')).toBeVisible();
+    await expect(page.getByTestId('diag-summary-box')).toContainText('Performance Profiler Bug Report Summary');
+    if (!process.env.PP_E2E_URL) {
+      await expect(page.getByTestId('diag-summary-box')).toContainText('macOS');
+      await expect(page.getByTestId('diag-summary-box')).toContainText('CalamityMod');
+    }
+    await page.getByTestId('diag-opt-env').uncheck();
+    await expect(page.getByTestId('diag-summary-box')).toContainText('System: [omitted by user]');
+    await page.getByTestId('diag-opt-mods').uncheck();
+    await expect(page.getByTestId('diag-summary-box')).toContainText('Mods: [omitted or no session]');
+    if (!process.env.PP_E2E_URL) {
+      await expect(page.getByTestId('diag-summary-box')).not.toContainText('CalamityMod');
+    }
+    await page.getByTestId('diag-opt-mods').check();
+    await page.getByTestId('diag-opt-env').check();
+    await page.getByTestId('diag-preview-toggle').click();
+    await expect(page.getByTestId('diag-json-preview')).toContainText('"schemaVersion": 1');
+    await page.getByTestId('report-bug-pill').click();
+    await expect(page.getByTestId('report-bug-panel')).toHaveCount(0);
+
+    // Mods tab + Mod Dependency Tree + Conflict Heatmap + multi-open inline drawers
     await page.getByTestId('nav-mods').click();
     await expect(page.getByPlaceholder('Search mods...')).toBeVisible();
     await expect(page.getByTestId('dependency-graph')).toBeVisible();
+    if (!process.env.PP_E2E_URL) {
+      // Verify 3-level transitive chain renders (CalamityVanities -> CalamityMod -> Luminance)
+      await expect(page.locator('[data-testid="dep-node-CalamityVanities"][data-depth="0"]')).toBeVisible();
+      await expect(page.locator('[data-testid="dep-node-CalamityMod"][data-depth="1"]').first()).toBeVisible();
+      await expect(page.locator('[data-testid="dep-node-Luminance"][data-depth="2"]').first()).toBeVisible();
+    }
     await expect(page.getByTestId('interaction-heatmap')).toBeVisible();
     await assertNoOverflow();
 

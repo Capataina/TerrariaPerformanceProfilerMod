@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Activity, ChevronDown, Moon, Sun, Undo2 } from 'lucide-react';
+import { Activity, Bug, ChevronDown, Moon, Sun, Undo2 } from 'lucide-react';
 import { api } from './api/client';
 import type { InsightsResponse, ModsResponse, OverviewResponse, SessionsResponse } from './api/types';
 import { Badge } from './components/Badge';
 import { Collapsible } from './components/Collapsible';
 import { SlidingTabs } from './components/SlidingTabs';
 import { HealthInlinePanel } from './panels/HealthInlinePanel';
+import { ReportBugInlinePanel } from './panels/ReportBugInlinePanel';
 import { InsightsView } from './views/InsightsView';
 import { ModsView } from './views/ModsView';
 import { OverviewView } from './views/OverviewView';
@@ -33,8 +34,9 @@ export function App() {
   const [disconnected, setDisconnected] = useState(false);
   const [refreshTick, setRefreshTick] = useState(0);
 
-  // Inline collapsible Health panel + multi-open expanded mods on ModsView.
+  // Inline collapsible Health & Report Bug panels + multi-open expanded mods on ModsView.
   const [healthOpen, setHealthOpen] = useState(false);
+  const [reportBugOpen, setReportBugOpen] = useState(false);
   const [expandedMods, setExpandedMods] = useState<Set<string>>(() => new Set());
 
   useEffect(() => {
@@ -80,11 +82,14 @@ export function App() {
       else if (e.key === '2') setTab('mods');
       else if (e.key === '3') setTab('insights');
       else if (e.key === '4') setTab('sessions');
-      else if (e.key === 'Escape' && healthOpen) setHealthOpen(false);
+      else if (e.key === 'Escape') {
+        if (healthOpen) setHealthOpen(false);
+        if (reportBugOpen) setReportBugOpen(false);
+      }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [healthOpen]);
+  }, [healthOpen, reportBugOpen]);
 
   const toggleExpandedMod = useCallback((modName: string) => {
     setExpandedMods((prev) => {
@@ -162,7 +167,10 @@ export function App() {
             {/* Self-Cost Pill -> Toggles Inline Health Panel */}
             <button
               type="button"
-              onClick={() => setHealthOpen((o) => !o)}
+              onClick={() => {
+                setReportBugOpen(false);
+                setHealthOpen((o) => !o);
+              }}
               aria-expanded={healthOpen}
               data-testid="health-pill"
               className={`btn-press num inline-flex cursor-pointer items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-medium ${selfPillBorder}`}
@@ -171,6 +179,26 @@ export function App() {
               <span className={`h-1.5 w-1.5 rounded-full ${selfDotColor}`} />
               {selfMs.toFixed(2)}ms · {selfMb.toFixed(0)}MB self
               <ChevronDown className={`chevron-rot h-3 w-3 opacity-70 ${healthOpen ? 'rotate-180' : 'rotate-0'}`} />
+            </button>
+
+            {/* Report Bug / Export Diagnostics Button */}
+            <button
+              type="button"
+              onClick={() => {
+                setHealthOpen(false);
+                setReportBugOpen((o) => !o);
+              }}
+              aria-expanded={reportBugOpen}
+              data-testid="report-bug-pill"
+              className={`btn-press inline-flex cursor-pointer items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-medium ${
+                reportBugOpen
+                  ? 'border-amber-300 bg-amber-50 text-amber-800 dark:border-amber-800 dark:bg-amber-950/60 dark:text-amber-300'
+                  : 'border-stone-200 bg-stone-100 text-stone-700 hover:border-stone-300 dark:border-stone-800 dark:bg-stone-900 dark:text-stone-300 dark:hover:border-stone-700'
+              }`}
+              title="Export opt-outable diagnostics, report a bug, or request a feature"
+            >
+              <Bug className="h-3 w-3 opacity-80" />
+              <span className="hidden sm:inline">Report Bug</span>
             </button>
 
             {/* Dark / Light Toggle */}
@@ -189,6 +217,11 @@ export function App() {
         {/* Inline Animated Health & Overhead Governor Drawer (anchored to sticky header so it always opens right under the pill) */}
         <Collapsible open={healthOpen}>
           <HealthInlinePanel refreshKey={refreshTick} onClose={() => setHealthOpen(false)} />
+        </Collapsible>
+
+        {/* Inline Animated Bug Report & Diagnostic Bundle Exporter */}
+        <Collapsible open={reportBugOpen}>
+          <ReportBugInlinePanel sessionId={selectedSessionId} onClose={() => setReportBugOpen(false)} />
         </Collapsible>
       </header>
 

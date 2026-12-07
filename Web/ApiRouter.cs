@@ -2,11 +2,13 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Net;
+using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.Json;
 using PerformanceProfiler.Insights;
 using PerformanceProfiler.Profiling;
 using PerformanceProfiler.Storage;
+using Terraria.ModLoader;
 
 namespace PerformanceProfiler.Web;
 
@@ -64,6 +66,9 @@ public sealed class ApiRouter
 
         if (methodAndPath == "GET /api/export-html")
             return HandleExportHtml(query);
+
+        if (methodAndPath == "GET /api/diagnostics")
+            return HandleDiagnostics(query);
 
         // Single dev-only observability endpoint (~30 lines): loader match/skip diagnostics.
         if (methodAndPath == "GET /api/debug/loaders")
@@ -286,8 +291,8 @@ public sealed class ApiRouter
     private (int, string, byte[]) HandleHealth()
     {
         ProfilerSystem? sys = _systemProvider();
-        SelfHealthSnapshot? health = sys?.Aggregator.PublishedHealth;
-        MemorySnapshot mem = sys?.Aggregator.PublishedMemory ?? default;
+        MemorySnapshot mem = sys?.Aggregator.PublishedMemory ?? sys?.Memory.Snapshot() ?? default;
+        SelfHealthSnapshot? health = sys?.Aggregator.PublishedHealth ?? sys?.SelfHealth.Snapshot(mem.WorkingSetMb);
         SessionDocument? live = GetActiveLiveSnapshot();
         var (sessions, totalBytes) = _storeProvider()?.ListSummaries(live) ?? (new List<SessionListItemDto>(), 0L);
 
@@ -333,6 +338,86 @@ public sealed class ApiRouter
         string html = HtmlReportWriter.Render(doc);
         try { _storeProvider()?.SaveHtmlReport(doc, html); } catch { }
         return (200, "text/html; charset=utf-8", Encoding.UTF8.GetBytes(html));
+    }
+
+    private (int, string, byte[]) HandleDiagnostics(Dictionary<string, string> query)
+    {
+        static bool Flag(Dictionary<string, string> q, string key) =>
+            !q.TryGetValue(key, out string? v) || (!string.Equals(v, "0", StringComparison.Ordinal) && !string.Equals(v, "false", StringComparison.OrdinalIgnoreCase));
+
+        var options = new DiagnosticExportOptions(
+            IncludeMods: Flag(query, "mods"),
+            IncludeHealth: Flag(query, "health"),
+            IncludeSession: Flag(query, "sessionData"),
+            IncludeEnvironment: Flag(query, "env"));
+
+        SessionDocument? doc = ResolveSession(query, out bool isLive);
+        ProfilerSystem? sys = _systemProvider();
+        MemorySnapshot mem = sys?.Aggregator.PublishedMemory ?? sys?.Memory.Snapshot() ?? default;
+        // Fall back to direct SelfHealth snapshot so startup/PostSetupContent failures before entering a world are exportable.
+        SelfHealthSnapshot? h = sys?.Aggregator.PublishedHealth ?? sys?.SelfHealth.Snapshot(mem.WorkingSetMb);
+
+        DiagnosticHealthInput? healthInput = h is null
+            ? null
+            : new DiagnosticHealthInput(
+                h.Healthy,
+                h.DegradedReason,
+                h.MatchedLoaderCount,
+                h.SkippedLoaderCount,
+                h.SkippedLoaders,
+                h.OnDetourCount,
+                h.OrigSitesExcludedCount,
+                h.ModCallCount,
+                h.ActiveLazyHookCount,
+                h.InstallRamDeltaMb,
+                h.InstallDurationMs,
+                h.HarvestUsPerTick,
+                h.ProbeCallsPerTick,
+                h.MeasuredNsPerProbe,
+                h.EstimatedProbeOverheadMs,
+                h.TotalSelfMs,
+                h.OverheadStatus,
+                h.AttributionRatio,
+                h.AttributionWarning,
+                h.AutoPausedHooks.Select(a => new DiagnosticAutoPausedHookDto(
+                    a.HookName, a.Kind, a.PeakCallsPerTick, a.EstimatedSavedMs, a.Reason)).ToList(),
+                mem.WorkingSetMb,
+                mem.ManagedHeapMb,
+                mem.SlopeMbPerHour,
+                mem.ReloadLeakSuspected,
+                mem.LastReloadDeltaMb);
+
+        string modVersion = "1.0.0";
+        try { modVersion = PerformanceProfiler.Instance?.Version?.ToString() ?? "1.0.0"; } catch { }
+
+        string tmlVersion = "unknown";
+        try { tmlVersion = BuildInfo.tMLVersion?.ToString() ?? "unknown"; } catch { }
+
+        string osPlatform = RuntimeInformation.IsOSPlatform(OSPlatform.Windows) ? "Windows"
+            : RuntimeInformation.IsOSPlatform(OSPlatform.OSX) ? "macOS"
+            : RuntimeInformation.IsOSPlatform(OSPlatform.Linux) ? "Linux"
+            : "Other";
+
+        double? totalRamGb = null;
+        try
+        {
+            long bytes = GC.GetGCMemoryInfo().TotalAvailableMemoryBytes;
+            if (bytes > 0) totalRamGb = Math.Round(bytes / (1024.0 * 1024.0 * 1024.0), 1);
+        }
+        catch { }
+
+        var env = new DiagnosticEnvironmentDto(
+            ModVersion: modVersion,
+            TModLoaderVersion: tmlVersion,
+            DotNetRuntime: RuntimeInformation.FrameworkDescription,
+            OsPlatform: osPlatform,
+            OsDescription: RuntimeInformation.OSDescription,
+            OsArchitecture: RuntimeInformation.OSArchitecture.ToString(),
+            CpuCores: Environment.ProcessorCount,
+            TotalSystemRamGb: totalRamGb);
+
+        DiagnosticExportResult result = DiagnosticBundleBuilder.Build(options, env, healthInput, doc, isLiveSession: isLive);
+        return JsonOk(result);
     }
 
     private (int, string, byte[]) HandleDebugLoaders()

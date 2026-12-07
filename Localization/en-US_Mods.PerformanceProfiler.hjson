@@ -1,49 +1,31 @@
-Mods: {
-	PerformanceProfiler: {
-		Keybinds.OpenDashboard.DisplayName: Open Performance Dashboard
+Keybinds.OpenDashboard.DisplayName: Open Performance Dashboard
 
-		Configs: {
-			ProfilerConfig: {
-				DisplayName: Performance Profiler
-
-				OpenDashboard: {
-					Label: Live Browser Dashboard
-					Tooltip: Opens the local Performance Profiler dashboard in your web browser (or press F9 in-game).
-				}
-
-				AutoExportHtml: {
-					Label: Auto-Export HTML Report on World Exit
-					Tooltip: Saves a self-contained single-file HTML report to your PerformanceProfiler/reports folder each time you leave a world.
-				}
-
-				DashboardPort: {
-					Label: Local Dashboard Port
-					Tooltip: Loopback port (127.0.0.1) for the browser dashboard. Automatically falls back to the next free port if busy.
-				}
-			}
-		}
-	}
+Chat: {
+	WorldJoinHint: "[Performance Profiler] Dashboard ready — press F9 or open Mod Configuration -> Performance Profiler -> Live Browser Dashboard."
 }
-
-Keybinds.OpenDashboard.DisplayName: Open Dashboard
 
 Configs: {
 	ProfilerConfig: {
-		DisplayName: Profiler Config
+		DisplayName: Performance Profiler
 
 		OpenDashboard: {
-			Label: Open Dashboard
-			Tooltip: ""
+			Label: Live Browser Dashboard
+			Tooltip: Opens the local Performance Profiler dashboard in your web browser (or press F9 in-game).
+		}
+
+		ShowJoinMessage: {
+			Label: Show World-Join Dashboard Hint
+			Tooltip: Prints a single reminder in chat when you enter a world showing how to open the dashboard.
 		}
 
 		AutoExportHtml: {
-			Label: Auto Export Html
-			Tooltip: ""
+			Label: Auto-Export HTML Report on World Exit
+			Tooltip: Saves a self-contained single-file HTML report to your PerformanceProfiler/reports folder each time you leave a world.
 		}
 
 		DashboardPort: {
-			Label: Dashboard Port
-			Tooltip: ""
+			Label: Local Dashboard Port
+			Tooltip: Loopback port (127.0.0.1) for the browser dashboard. Automatically falls back to the next free port if busy.
 		}
 	}
 }

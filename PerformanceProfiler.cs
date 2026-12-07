@@ -1,7 +1,5 @@
 using System;
-using System.Diagnostics;
 using System.IO;
-using System.Runtime.InteropServices;
 using System.Text;
 using PerformanceProfiler.Profiling;
 using PerformanceProfiler.Storage;
@@ -102,12 +100,8 @@ public sealed class PerformanceProfiler : Mod
 
         try
         {
-            if (RuntimeInformation.IsOSPlatform(OSPlatform.OSX))
-                Process.Start(new ProcessStartInfo("open", url) { UseShellExecute = false });
-            else if (RuntimeInformation.IsOSPlatform(OSPlatform.Linux))
-                Process.Start(new ProcessStartInfo("xdg-open", url) { UseShellExecute = false });
-            else
-                Process.Start(new ProcessStartInfo(url) { UseShellExecute = true });
+            // Use tModLoader's built-in URL opener rather than spawning OS processes directly.
+            Utils.OpenToURL(url);
         }
         catch (Exception ex)
         {

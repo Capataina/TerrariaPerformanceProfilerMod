@@ -1,4 +1,5 @@
 import {
+  getMockDiagnostics,
   getMockModDetail,
   getMockStallDetail,
   MOCK_DIFF_RESPONSE,
@@ -9,6 +10,8 @@ import {
   MOCK_SESSIONS_RESPONSE,
 } from './mockData';
 import type {
+  DiagnosticExportOptions,
+  DiagnosticExportResponse,
   HealthResponse,
   InsightsResponse,
   ModDetailResponse,
@@ -82,4 +85,14 @@ export const api = {
     ),
 
   exportHtmlUrl: (sessionId?: string | null) => withSession('/api/export-html', sessionId),
+
+  getDiagnostics: (opts: DiagnosticExportOptions, sessionId?: string | null) =>
+    fetchJson<DiagnosticExportResponse>(
+      withSession(
+        '/api/diagnostics',
+        sessionId,
+        `mods=${opts.includeMods ? '1' : '0'}&health=${opts.includeHealth ? '1' : '0'}&sessionData=${opts.includeSession ? '1' : '0'}&env=${opts.includeEnvironment ? '1' : '0'}`,
+      ),
+      () => getMockDiagnostics(opts),
+    ),
 };

@@ -1,0 +1,62 @@
+name: Bug Report
+description: Report a crash, inaccurate measurement, UI glitch, or mod compatibility issue
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting a bug! The fastest way to help me diagnose it is to open the **Performance Profiler** dashboard (`F9`), click **Report Bug** in the top bar, download the opt-outable `.json` diagnostic bundle (or copy the 10-line summary), and attach/paste it below.
+
+        *(If tModLoader crashed before the dashboard opened, attach `client.log` from your tModLoader `Logs` folder instead.)*
+
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+      description: Describe what went wrong and what you expected to see.
+      placeholder: e.g., Opening the Mods tab after fighting Calamitas shows 0 ms for all mods, or tML froze on reload...
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce (if reproducible)
+      placeholder: |
+        1. Load world with ...
+        2. Press F9 and open ...
+    validations:
+      required: false
+
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: Diagnostic Bundle (.json) or 10-line Summary
+      description: Drag-and-drop `performance-profiler-diagnostics-*.json` (or `client.log`) right into this box, or paste the 10-line summary copied from the dashboard.
+      placeholder: Drag-and-drop your .json file here, or paste the 10-line summary...
+    validations:
+      required: false
+
+  - type: dropdown
+    id: os
+    attributes:
+      label: Operating System
+      options:
+        - Windows
+        - macOS (Apple Silicon)
+        - macOS (Intel)
+        - Linux / Steam Deck
+    validations:
+      required: true
+
+  - type: dropdown
+    id: mode
+    attributes:
+      label: Game Mode
+      options:
+        - Single Player
+        - Multiplayer (Host & Play)
+        - Multiplayer (Client)
+        - Dedicated Server
+    validations:
+      required: false

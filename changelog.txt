@@ -1,0 +1,9 @@
+v1.0.0 — Initial Release
+- Always-on, lightweight per-mod profiler using central *Loader doorways (~116 hooks) + On.* detours (with orig() vanilla subtraction) + Mod.Call + automatic OverheadGovernor.
+- Local browser dashboard on F9 (or Mod Configuration -> Performance Profiler -> Live Browser Dashboard) with 4 views:
+  * Overview: Actionable "What You Should Do" cards, 4 health cards, full-session FPS/Memory timeline with clickable freeze pins, Biggest Lag Sources, and Freezes & Stutters log.
+  * Mods: Sortable matrix with multi-open inline drawers (top 5 hooks, Update vs. Draw split, engagement proof, cross-session sparkline), mod-first transitive Mod Dependency Tree, and interactive Mod x Mod Conflict Heatmap.
+  * Insights: Plain-English recommendations for unused heavy content mods (protecting QoL/utility mods), co-spiking interactions, and GC/freeze spikes.
+  * Sessions: Crash-survived 60s JSON history, A/B modlist diff, and 1-file self-contained HTML export.
+- In-dashboard Report Bug drawer with 4 opt-outable, zero-PII diagnostic toggles (.json download + 10-line Steam/Discord summary).
+- Optional one-line world-join chat reminder (toggleable in Mod Configuration).

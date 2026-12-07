@@ -84,6 +84,23 @@ export function ModsView({
   const hiddenTailCount = Math.max(0, filtered.length - visibleRows.length);
   const visibleSharePct = visibleRows.reduce((acc, m) => acc + m.sharePct, 0);
 
+  // Reveal hidden/filtered rows and scroll straight to the mod when clicked from the Dependency Tree or Heatmap.
+  const inspectModFromGraph = (modName: string) => {
+    const isVisible = visibleRows.some((m) => m.name === modName);
+    if (!isVisible) {
+      if (search.trim().length > 0) setSearch('');
+      if (filter !== 'all') setFilter('all');
+      setShowAllTail(true);
+    }
+    if (!expandedMods.has(modName)) onToggleMod(modName);
+    window.requestAnimationFrame(() => {
+      window.requestAnimationFrame(() => {
+        const el = document.querySelector(`[data-testid="mod-row-${CSS.escape(modName)}"]`);
+        el?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      });
+    });
+  };
+
   return (
     <div className="space-y-5">
       {/* Toolbar */}
@@ -242,11 +259,11 @@ export function ModsView({
         )}
       </section>
 
-      {/* Mod Dependency Map (Who uses SilkyUI / Luminance / libraries?) */}
-      <DependencyGraphPanel mods={mods} onInspectMod={onToggleMod} />
+      {/* Mod Dependency Tree (Player mods -> required libraries & transitive chains) */}
+      <DependencyGraphPanel mods={mods} onInspectMod={inspectModFromGraph} />
 
       {/* Interactive Mod x Mod Conflict Heatmap */}
-      <InteractionHeatmap mods={mods} interactions={interactions} onInspectMod={onToggleMod} />
+      <InteractionHeatmap mods={mods} interactions={interactions} onInspectMod={inspectModFromGraph} />
     </div>
   );
 }

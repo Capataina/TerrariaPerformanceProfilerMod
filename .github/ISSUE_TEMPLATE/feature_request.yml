@@ -1,0 +1,36 @@
+name: Feature Request
+description: Suggest a metric, UI improvement, or workflow for players or mod developers
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        v1.0 focuses on the core player + mod-dev lag workflow I wished existed — I'm very open to ideas that make this more useful for both players and mod authors.
+
+  - type: dropdown
+    id: role
+    attributes:
+      label: Who is this mainly for?
+      options:
+        - Player (modpack troubleshooting)
+        - Mod Developer (profiling my own mod)
+        - Both
+    validations:
+      required: true
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: What problem are you trying to solve?
+      description: What question about your world or mod can't you answer cleanly today?
+      placeholder: e.g., I want to see which biome/event triggered a spike, or filter hooks by specific ModSystem...
+    validations:
+      required: true
+
+  - type: textarea
+    id: idea
+    attributes:
+      label: Proposed idea (optional)
+      placeholder: Any thoughts on how it should work or look?
+    validations:
+      required: false

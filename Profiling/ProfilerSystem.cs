@@ -4,12 +4,14 @@ using System.Diagnostics;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
 using PerformanceProfiler.Data;
 using PerformanceProfiler.Data.Primitives;
 using PerformanceProfiler.Storage;
 using Terraria;
 using Terraria.GameInput;
+using Terraria.Localization;
 using Terraria.ModLoader;
 
 namespace PerformanceProfiler.Profiling;
@@ -303,9 +305,32 @@ public sealed class ProfilerSystem : ModSystem
     }
 }
 
-/// <summary>Handles the F9 keybind to open the live browser dashboard.</summary>
+/// <summary>Handles the F9 keybind and optional one-line world-join chat hint.</summary>
 public sealed class ProfilerKeybindPlayer : ModPlayer
 {
+    public override void OnEnterWorld()
+    {
+        if (Main.dedServ || Player.whoAmI != Main.myPlayer)
+            return;
+
+        try
+        {
+            var cfg = ModContent.GetInstance<ProfilerConfig>();
+            if (cfg is not null && !cfg.ShowJoinMessage)
+                return;
+
+            string msg = Language.GetTextValue("Mods.PerformanceProfiler.Chat.WorldJoinHint");
+            if (string.IsNullOrWhiteSpace(msg) || msg == "Mods.PerformanceProfiler.Chat.WorldJoinHint")
+                msg = "[Performance Profiler] Dashboard ready — press F9 or open Mod Configuration -> Performance Profiler -> Live Browser Dashboard.";
+
+            Main.NewText(msg, new Color(167, 243, 208));
+        }
+        catch
+        {
+            // Never disrupt world entry over a chat hint.
+        }
+    }
+
     public override void ProcessTriggers(TriggersSet triggersSet)
     {
         if (PerformanceProfiler.OpenDashboardKeybind?.JustPressed == true)

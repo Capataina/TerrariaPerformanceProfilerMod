@@ -29,6 +29,7 @@
     <Compile Include="..\Storage\SessionDocument.cs" Link="Source\Storage\SessionDocument.cs" />
     <Compile Include="..\Storage\SessionStore.cs" Link="Source\Storage\SessionStore.cs" />
     <Compile Include="..\Storage\HtmlReportWriter.cs" Link="Source\Storage\HtmlReportWriter.cs" />
+    <Compile Include="..\Storage\DiagnosticBundleBuilder.cs" Link="Source\Storage\DiagnosticBundleBuilder.cs" />
     <Compile Include="..\Insights\ModlistDiff.cs" Link="Source\Insights\ModlistDiff.cs" />
     <Compile Include="..\Insights\InteractionAnalyzer.cs" Link="Source\Insights\InteractionAnalyzer.cs" />
     <Compile Include="..\Insights\InsightsEngine.cs" Link="Source\Insights\InsightsEngine.cs" />
@@ -39,5 +40,6 @@
     <Compile Include="LoaderIlSafetyTests.cs" />
     <Compile Include="BehaviourScenarioTests.cs" />
     <Compile Include="StorageJsonTests.cs" />
+    <Compile Include="DiagnosticBundleTests.cs" />
   </ItemGroup>
 </Project>

@@ -5,7 +5,7 @@ using Terraria.ModLoader.Config;
 namespace PerformanceProfiler;
 
 /// <summary>
-/// Enable-and-forget configuration: 3 utility controls only (zero performance presets or tuning sliders).
+/// Enable-and-forget configuration: 4 utility controls only (zero performance presets or tuning sliders).
 /// </summary>
 public sealed class ProfilerConfig : ModConfig
 {
@@ -15,6 +15,9 @@ public sealed class ProfilerConfig : ModConfig
     [ShowDespiteJsonIgnore]
     [CustomModConfigItem(typeof(OpenDashboardButtonElement))]
     public bool OpenDashboard { get; set; }
+
+    [DefaultValue(true)]
+    public bool ShowJoinMessage { get; set; } = true;
 
     [DefaultValue(false)]
     public bool AutoExportHtml { get; set; }

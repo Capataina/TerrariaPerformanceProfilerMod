@@ -18,10 +18,10 @@ Instead of dumping raw profiling tables, Performance Profiler pairs **what each 
 
 **4 Player-First Views (with Smooth Inline Multi-Open Drawers):**
 - **Overview:** Actionable **"What You Should Do"** cards with explicit **`Do this:`** steps, 4 filled health cards (*Game Speed*, *Frame Budget Used*, *Freezes & Stutters*, *Memory Used*), full-session **Session History** (*FPS Over Time* / *Memory Over Time* with clickable freeze pins), **Biggest Lag Sources** (with `used by <Mod>` library attribution), and a spacious full-width **Freezes & Stutters Log**.
-- **Mods:** One sortable matrix with plain status badges (*Safe to Remove*, *High Lag*, *Memory Stutter*, *Using Often*, *QoL Helper*), multi-open inline mod drawers (top 5 hooks, Gameplay vs. Graphics split, engagement proof, dependencies, cross-session sparkline), a **Mod Dependency Map** (*who uses SilkyUI / Luminance / libraries + combined stack cost*), and an interactive **Mod × Mod Conflict Heatmap**.
+- **Mods:** One sortable matrix with plain status badges (*Safe to Remove*, *High Lag*, *Memory Stutter*, *Using Often*, *QoL Helper*), multi-open inline mod drawers (top 5 hooks, Gameplay vs. Graphics split, engagement proof, dependencies, cross-session sparkline), a **Mod Dependency Tree** (*player mods on the left branching recursively into required libraries like SilkyUI / Daybreak / Luminance with unique stack cost & shared-library highlights*), and an interactive **Mod × Mod Conflict Heatmap**.
 - **Insights:** Grouped plain-English recommendations (*Unused Mods You Can Remove*, *Mods Clashing Together & Recent Drops*, *Lag Spikes, Freezes & Memory*) with **`Do this:`** steps and inline proof + mod drawers.
 - **Sessions:** Browse past runs (including crash-survived 60s checkpoints), compare any two modlists A/B (`+Added`, `-Removed`, `↑Updated`, FPS/frame deltas), and export a 1-file self-contained HTML report.
-- **Sticky Inline Health Drawer (`self` pill):** Calibrated total self-cost (`ns/probe`), attribution parity check, process memory + reload guard, and the live **Overhead Governor** auto-paused hook log.
+- **Sticky Inline Health & Report Bug Drawers (`self` & `Report Bug` pills):** Calibrated total self-cost (`ns/probe`), attribution parity check, process memory + reload guard, live **Overhead Governor** auto-paused hook log, plus an opt-outable, zero-PII `.json` diagnostic bundle & 10-line Steam/Discord summary exporter.
 
 ---
 
@@ -34,8 +34,8 @@ tModLoader Frame
         └─► 2. Data/  Bounded in-RAM aggregates (~450 KB @ 12h: 60s tick ring, 30s 1s ring, 1-min buckets,
                       Top-50 stalls/spikes, Content vs. Utility UsageTracker, ModRoster dependency graph)
               ├─► 3. Insights/  9 detectors with plain-English Action recommendations + ModlistDiff + InteractionAnalyzer
-              ├─► 4. Storage/   60s atomic sessions/*.json (cap 50 ~= 2.5 MB) + HtmlReportWriter
-              └─► 5. Web/       Loopback HTTP (127.0.0.1:27277-27287) + 10 REST routes
+              ├─► 4. Storage/   60s atomic sessions/*.json (cap 50 ~= 2.5 MB) + HtmlReportWriter + DiagnosticBundleBuilder
+              └─► 5. Web/       Loopback HTTP (127.0.0.1:27277-27287) + 11 REST routes
                                 serving single-file Vite/React/shadcn stone UI (Web/dist/index.html)
 ```
 

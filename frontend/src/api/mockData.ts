@@ -368,3 +368,144 @@ export function getMockStallDetail(id: number): StallDetailResponse {
   const s = MOCK_OVERVIEW.recentStalls?.find((x) => x.id === id) ?? MOCK_OVERVIEW.recentStalls![0];
   return { stall: s, altTabsIgnored: 2 };
 }
+
+export function getMockDiagnostics(opts: {
+  includeMods: boolean;
+  includeHealth: boolean;
+  includeSession: boolean;
+  includeEnvironment: boolean;
+}) {
+  const env = opts.includeEnvironment
+    ? {
+        modVersion: '1.0.0',
+        tModLoaderVersion: '2026.2.3.1',
+        dotNetRuntime: '.NET 8.0.11',
+        osPlatform: 'macOS',
+        osDescription: 'Darwin 25.0.0',
+        osArchitecture: 'Arm64',
+        cpuCores: 10,
+        totalSystemRamGb: 32.0,
+      }
+    : null;
+
+  const health = opts.includeHealth
+    ? {
+        ...MOCK_HEALTH_RESPONSE.health,
+        workingSetMb: MOCK_HEALTH_RESPONSE.memory.workingSetMb,
+        managedHeapMb: MOCK_HEALTH_RESPONSE.memory.managedHeapMb,
+        slopeMbPerHour: MOCK_HEALTH_RESPONSE.memory.slopeMbPerHour,
+      }
+    : null;
+
+  const mods = opts.includeMods
+    ? MOCK_MODS.map((m) => ({
+        name: m.name,
+        displayName: m.displayName,
+        version: m.version,
+        archetype: m.archetype,
+        isSelf: false,
+        dependsOn: m.dependsOn ?? [],
+        requiredBy: m.requiredBy ?? [],
+      }))
+    : null;
+
+  const aliasMap = new Map<string, string>();
+  const alias = (name: string) => {
+    if (opts.includeMods) return name;
+    let id = aliasMap.get(name);
+    if (!id) {
+      id = `Mod#${aliasMap.size + 1}`;
+      aliasMap.set(name, id);
+    }
+    return id;
+  };
+
+  const session = opts.includeSession
+    ? {
+        sessionId: MOCK_OVERVIEW.sessionId,
+        isLiveSession: true,
+        durationSeconds: MOCK_OVERVIEW.durationSeconds,
+        cleanExit: true,
+        modCount: MOCK_MODS.length,
+        summary: MOCK_OVERVIEW.summary,
+        topMods: MOCK_MODS.slice(0, 15).map((m) => ({
+          name: alias(m.name),
+          version: opts.includeMods ? m.version : '[redacted]',
+          archetype: m.archetype,
+          avgMs: m.avgMs,
+          updateMs: m.updateMs,
+          drawMs: m.drawMs,
+          sharePct: m.sharePct,
+          allocKbPerSec: m.allocKbPerSec,
+          ramMb: m.ramMb,
+          stallCount: m.stallCount,
+          statusTag: m.statusTag,
+        })),
+        topStalls: (MOCK_OVERVIEW.recentStalls ?? []).slice(0, 10).map((s) => ({
+          ...s,
+          context: opts.includeMods ? s.context : '[redacted]',
+          culprits: s.culprits.map((c) => ({ ...c, modName: alias(c.modName) })),
+        })),
+        topInsights: MOCK_INSIGHTS_RESPONSE.insights.slice(0, 10).map((i) => ({
+          category: i.category,
+          severity: i.severity,
+          confidence: i.confidence,
+          modName: i.modName ? alias(i.modName) : null,
+          headline: opts.includeMods ? i.headline : `${i.category} (${i.severity})`,
+        })),
+      }
+    : null;
+
+  const lines = ['Performance Profiler Bug Report Summary'];
+  if (env) {
+    lines.push(`Version: v${env.modVersion} | tML: ${env.tModLoaderVersion} | ${env.dotNetRuntime}`);
+    lines.push(`System: ${env.osPlatform} (${env.osArchitecture}), ${env.cpuCores} cores, ${env.totalSystemRamGb} GB RAM`);
+  } else {
+    lines.push('System: [omitted by user]');
+  }
+  if (health && MOCK_HEALTH_RESPONSE.health) {
+    const h = MOCK_HEALTH_RESPONSE.health;
+    lines.push(
+      `Health (live-session): ${h.overheadStatus ?? 'ok'} | Loaders: ${h.matchedLoaderCount} ok / ${h.skippedLoaderCount} skip | On.*: ${h.onDetourCount} | Self: ${(h.totalSelfMs ?? 0).toFixed(2)} ms/t | Auto-paused: ${(h.autoPausedHooks ?? []).length}`,
+    );
+  } else {
+    lines.push('Health: [omitted-by-user]');
+  }
+  if (mods) {
+    const preview = mods
+      .slice(0, 8)
+      .map((m) => `${m.name} ${m.version}`)
+      .join(', ');
+    lines.push(`Mods (${mods.length}): ${preview}${mods.length > 8 ? ` (+${mods.length - 8} more)` : ''}`);
+  } else {
+    lines.push('Mods: [omitted or no session]');
+  }
+  if (session && MOCK_OVERVIEW.summary) {
+    const s = MOCK_OVERVIEW.summary;
+    lines.push(
+      `Session (live): ${MOCK_OVERVIEW.durationSeconds}s | FPS ${s.medianFps.toFixed(1)} (1% ${s.p1Fps.toFixed(1)}) | Frame ${s.avgFrameMs.toFixed(1)} ms | Stalls ${s.stallCount} | WorkingSet ${s.workingSetMb.toFixed(0)} MB`,
+    );
+    lines.push(
+      `Top mods: ${session.topMods
+        .slice(0, 3)
+        .map((m) => `${m.name} ${m.avgMs.toFixed(1)}ms`)
+        .join(', ')}`,
+    );
+  } else {
+    lines.push('Session: [omitted or waiting]');
+  }
+
+  return {
+    bundle: {
+      schemaVersion: 1,
+      generatedUtc: '2026-12-07T11:15:00.000Z',
+      includedSections: opts,
+      healthProvenance: opts.includeHealth ? 'live-session' : 'omitted-by-user',
+      environment: env,
+      health,
+      mods,
+      session,
+    },
+    plainTextSummary: lines.join('\n'),
+  };
+}
