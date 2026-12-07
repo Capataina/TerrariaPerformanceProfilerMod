@@ -135,12 +135,14 @@ public static class InsightsEngine
     {
         foreach (InteractionDto inter in current.Interactions.Take(3))
         {
+            string labelA = LabelByName(inter.ModA, current);
+            string labelB = LabelByName(inter.ModB, current);
             string sev = inter.Kind == "co-spike" && inter.Count >= 5 ? "orange" : "amber";
             string headline = inter.Kind switch
             {
-                "co-spike" => $"{inter.ModA} + {inter.ModB} co-spiked on {inter.Count} lag events",
-                "nested-call" => $"{inter.ModA} → {inter.ModB} heavy cross-mod calls ({inter.Strength:0.00} ms/t)",
-                _ => $"{inter.ModA} runs {inter.Strength:0.0}× heavier alongside {inter.ModB}"
+                "co-spike" => $"{labelA} + {labelB} co-spiked on {inter.Count} lag events",
+                "nested-call" => $"{labelA} → {labelB} heavy cross-mod calls ({inter.Strength:0.00} ms/t)",
+                _ => $"{labelA} runs {inter.Strength:0.0}× heavier alongside {labelB}"
             };
 
             findings.Add(new InsightDto(
@@ -152,7 +154,7 @@ public static class InsightsEngine
                 Headline: headline,
                 Summary: inter.Detail,
                 Evidence: $"Kind={inter.Kind}; pair=({inter.ModA}, {inter.ModB}); strength={inter.Strength:0.00}; samples={inter.Count}.",
-                Action: $"Check {inter.ModA} and {inter.ModB}'s configs for overlapping features, or test disabling one to see if the spikes stop."));
+                Action: $"Check {labelA} and {labelB}'s configs for overlapping features, or test disabling one to see if the spikes stop."));
         }
     }
 
@@ -208,16 +210,17 @@ public static class InsightsEngine
         double share = (top.SpikeCount / (double)current.Summary.SpikeCount) * 100.0;
         if (share < 35.0) return;
 
+        string topLabel = LabelOf(top);
         findings.Add(new InsightDto(
             Id: $"spike-{top.Name}",
             Category: "LagAndMemory",
             Severity: share >= 60.0 ? "orange" : "amber",
             Confidence: top.SpikeCount >= 6 ? "high" : "medium",
             ModName: top.Name,
-            Headline: $"{top.Name} caused {top.SpikeCount} of {current.Summary.SpikeCount} lag spikes ({share:0}%)",
+            Headline: $"{topLabel} caused {top.SpikeCount} of {current.Summary.SpikeCount} lag spikes ({share:0}%)",
             Summary: $"Repeatedly led your worst lag spikes this run (avg {top.AvgMs:0.0} ms/frame, boss fights {top.BossAvgMs:0.0} ms).",
             Evidence: $"SpikeAttribution={top.SpikeCount}/{current.Summary.SpikeCount} ({share:0.0}%); spikes > max(50ms, 2.5x baseline).",
-            Action: $"Open {top.Name}'s Mod Config and turn down heavy visual, AI, or spawning options."));
+            Action: $"Open {topLabel}'s Mod Config and turn down heavy visual, AI, or spawning options."));
     }
 
     // 5. GC Pause Culprit
@@ -233,16 +236,17 @@ public static class InsightsEngine
 
         double worstMs = byMod.Max(s => s.DurationMs);
         double avgKb = byMod.Average(s => s.Culprits[0].AllocKb);
+        string modLabel = LabelByName(byMod.Key, current);
         findings.Add(new InsightDto(
             Id: $"gc-{byMod.Key}",
             Category: "LagAndMemory",
             Severity: worstMs >= 250.0 ? "red" : "orange",
             Confidence: byMod.Count() >= 2 ? "high" : "medium",
             ModName: byMod.Key,
-            Headline: $"{byMod.Key} caused {byMod.Count()} memory stutter{(byMod.Count() == 1 ? "" : "s")} (worst {worstMs / 1000.0:0.00}s)",
-            Summary: $"Rapid memory churn from {byMod.Key} forced the game to pause briefly to clean up RAM.",
+            Headline: $"{modLabel} caused {byMod.Count()} memory stutter{(byMod.Count() == 1 ? "" : "s")} (worst {worstMs / 1000.0:0.00}s)",
+            Summary: $"Rapid memory churn from {modLabel} forced the game to pause briefly to clean up RAM.",
             Evidence: $"GCStalls={gcStalls.Count}; top60TickAllocator={byMod.Key}; worstPause={worstMs:0.0} ms; burst~{avgKb:0} KB/s.",
-            Action: $"Check for a {byMod.Key} update, or lower its active search, UI, or particle settings to cut freezes."));
+            Action: $"Check for a {modLabel} update, or lower its active search, UI, or particle settings to cut freezes."));
     }
 
     // 6. Allocation Burst
@@ -260,16 +264,17 @@ public static class InsightsEngine
         double share = (top.AllocKbPerSec / totalAlloc) * 100.0;
         if (share < 35.0) return;
 
+        string topLabel = LabelOf(top);
         findings.Add(new InsightDto(
             Id: $"alloc-{top.Name}",
             Category: "LagAndMemory",
             Severity: top.AllocKbPerSec >= 1500.0 ? "orange" : "amber",
             Confidence: "high",
             ModName: top.Name,
-            Headline: $"{top.Name} is causing heavy memory churn ({share:0}% of all mods)",
+            Headline: $"{topLabel} is causing heavy memory churn ({share:0}% of all mods)",
             Summary: "Creating lots of temporary data every second triggers periodic stutter freezes over longer play sessions.",
             Evidence: $"AllocRate={top.AllocKbPerSec:0.0} KB/s vs total={totalAlloc:0.0} KB/s ({share:0.0}%).",
-            Action: $"Check {top.Name}'s Mod Config for background scans or visual effects, and restart tModLoader between long runs."));
+            Action: $"Check {topLabel}'s Mod Config for background scans or visual effects, and restart tModLoader between long runs."));
     }
 
     // 7. Heap Leak Guard (steady positive slope, not a temporary boss spike)
@@ -359,6 +364,12 @@ public static class InsightsEngine
 
     private static string LabelOf(ModSessionDto mod) =>
         string.IsNullOrWhiteSpace(mod.DisplayName) ? mod.Name : mod.DisplayName;
+
+    private static string LabelByName(string modName, SessionDocument doc)
+    {
+        ModSessionDto? found = doc.Mods.FirstOrDefault(x => string.Equals(x.Name, modName, StringComparison.Ordinal));
+        return found is not null ? LabelOf(found) : modName;
+    }
 
     private static string FormatRequiredByList(ModSessionDto mod, SessionDocument doc)
     {
