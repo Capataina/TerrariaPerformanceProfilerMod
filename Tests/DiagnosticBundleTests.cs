@@ -55,7 +55,7 @@ public sealed class DiagnosticBundleTests
         StartedUtc = new DateTime(2026, 12, 7, 11, 0, 0, DateTimeKind.Utc),
         UpdatedUtc = new DateTime(2026, 12, 7, 11, 20, 0, DateTimeKind.Utc),
         DurationSeconds = 1200,
-        WorldName = "CanersPrivateSecretWorldName",
+        WorldName = "PrivateTestWorldName",
         CleanExit = true,
         ModlistHash = "abc123",
         ModlistVersionHash = "def456",
@@ -137,7 +137,7 @@ public sealed class DiagnosticBundleTests
         Assert.DoesNotContain(res.Bundle.Session!.TopMods, m => m.Name == "PerformanceProfiler");
 
         string json = JsonSerializer.Serialize(res.Bundle, SessionStore.JsonOptions);
-        Assert.DoesNotContain("CanersPrivateSecretWorldName", json, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("PrivateTestWorldName", json, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("/Users/alice", json, StringComparison.Ordinal);
         Assert.DoesNotContain("C:\\Users\\Bob", json, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("/home/charlie", json, StringComparison.Ordinal);

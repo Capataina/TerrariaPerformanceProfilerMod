@@ -1,12 +1,13 @@
 # Performance Profiler for tModLoader
 
-**Always-on per-mod FPS, freeze, memory, dependency, and usage intelligence for modded Terraria — served locally in your browser on `F9`.**
+**Lightweight per-mod FPS, freeze, memory, dependency, and usage profiler for modded Terraria, served locally in your browser on `F9`.**
 
-Instead of dumping raw profiling tables, Performance Profiler pairs **what each mod costs** (Gameplay vs. Graphics frame time, memory churn, freezes, spikes, tML RAM, and library dependencies) with **how much you actually use it** across runs — giving players plain-English **"What You Should Do"** recommendations so they know which unused heavy mods to remove and which settings/libraries are slowing down their world.
+Performance Profiler pairs **what each mod costs** (Gameplay vs. Graphics frame time, memory churn, freezes, spikes, tML RAM, and library dependencies) with **how much you actually use it** across runs, giving players plain-English **"What You Should Do"** suggestions on which unused heavy mods to drop and which settings or libraries are slowing down their world.
 
 - **Website:** https://capataina.dev/performance-profiler
 - **License:** MIT ([LICENSE](LICENSE))
 - **Safety:** 100% read-only, loopback-only (`127.0.0.1`), zero telemetry, zero external runtime dependencies.
+- **v1.0 Scope Note:** Built and tested solo on macOS; bug reports and feature requests from both players and mod developers are very welcome via [GitHub Issues](https://github.com/Capataina/TerrariaPerformanceProfilerMod/issues/new/choose).
 
 ---
 
@@ -14,7 +15,8 @@ Instead of dumping raw profiling tables, Performance Profiler pairs **what each 
 
 1. Subscribe on Steam Workshop (or build locally from `ModSources/PerformanceProfiler`).
 2. Enable **Performance Profiler** in tModLoader and reload.
-3. Load any world and press **`F9`** — or click **Live Browser Dashboard** inside **ModConfig**.
+3. Load any world and press **`F9`** (or click **Live Browser Dashboard** inside **Mod Configuration**).
+4. **Reporting a bug or requesting a feature:** Click **Report Bug** in the dashboard top bar to export an opt-outable, zero-PII `.json` diagnostic bundle (or copy a 10-line summary) and attach it to a [GitHub Issue](https://github.com/Capataina/TerrariaPerformanceProfilerMod/issues/new/choose).
 
 **4 Player-First Views (with Smooth Inline Multi-Open Drawers):**
 - **Overview:** Actionable **"What You Should Do"** cards with explicit **`Do this:`** steps, 4 filled health cards (*Game Speed*, *Frame Budget Used*, *Freezes & Stutters*, *Memory Used*), full-session **Session History** (*FPS Over Time* / *Memory Over Time* with clickable freeze pins), **Biggest Lag Sources** (with `used by <Mod>` library attribution), and a spacious full-width **Freezes & Stutters Log**.
