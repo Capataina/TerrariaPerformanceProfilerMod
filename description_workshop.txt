@@ -38,3 +38,5 @@ Press [b]F9[/b] in-game (or open [b]Mod Configuration -> Performance Profiler ->
 [/list]
 
 [b]Limitations:[/b] I built and tested v1.0 solo on my MacBook, so there may be bugs on Windows/Linux or edge cases on huge modpacks. I scoped v1 around what I thought would be most useful first, and I'm open to feedback from both players and mod devs to improve it.
+
+[i]Note: I'm a software developer and used AI tools to help speed up parts of the coding and UI work, with everything reviewed, tested, and verified in-game.[/i]
