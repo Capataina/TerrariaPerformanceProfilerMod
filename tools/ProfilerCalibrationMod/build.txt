@@ -1,0 +1,4 @@
+displayName = Profiler Calibration Mod (Dev Only)
+author = Capataina
+version = 1.0.0
+side = NoSync

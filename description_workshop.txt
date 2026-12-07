@@ -1,0 +1,40 @@
+[h1]Performance Profiler[/h1]
+A lightweight local browser profiler for modded Terraria.
+
+Press [b]F9[/b] in-game (or open [b]Mod Configuration -> Performance Profiler -> Live Browser Dashboard[/b]) to see what each mod is actually costing in CPU time, RAM, and freezes. It also tracks how much you interact with your content mods over time, so if a heavy mod has been sitting in your pack unused for hours, it points that out too.
+
+[url=https://capataina.dev/performance-profiler]Project page & write-up[/url] | [url=https://github.com/Capataina/TerrariaPerformanceProfilerMod]Source code on GitHub (MIT)[/url]
+
+[hr][/hr]
+[h2]What you get[/h2]
+[list]
+[*][b]Overview & recommendations[/b] - Shows FPS over time, memory over time, freezes, and plain suggestions on what to tweak or disable. Protects QoL and utility mods from being flagged as unused.
+[*][b]Per-mod breakdown[/b] - Gameplay (Update) vs. graphics (Draw) time, top 5 hooks per mod, memory allocations, tModLoader RAM estimates, a mod dependency tree, and a mod conflict heatmap.
+[*][b]Freeze & lag spike tracking[/b] - Logs GC pauses and main-thread freezes with the mods responsible, while ignoring alt-tabs and pause menus.
+[*][b]Session history & sharing[/b] - Saves past runs locally (including crashes), lets you compare two modlists side by side, and exports a single HTML file you can share when asking for help.
+[/list]
+
+[h2]How to use it[/h2]
+[olist]
+[*]Subscribe, enable [b]Performance Profiler[/b], and reload mods.
+[*]Load into a world and press [b]F9[/b] (or use the button inside Mod Configuration).
+[/olist]
+[i]Note: Single Player pauses when you alt-tab. Put the dashboard on a second monitor, or host locally via Multiplayer -> Host & Play if you want to watch numbers update while playing.[/i]
+
+[hr][/hr]
+[h2]Performance & privacy[/h2]
+[list]
+[*][b]Low overhead[/b] - Hooks tModLoader's central loader methods (~116 hooks) rather than every mod method individually, and automatically unhooks runaway per-tile calls if overhead climbs.
+[*][b]Read-only[/b] - Does not modify saves, world data, or gameplay.
+[*][b]Local only[/b] - Runs on 127.0.0.1 with zero telemetry and keeps capped JSON history (~2.5 MB max).
+[*][b]Open source (MIT)[/b] - Full source is on [url=https://github.com/Capataina/TerrariaPerformanceProfilerMod]GitHub[/url].
+[/list]
+
+[hr][/hr]
+[h2]Bugs, feature ideas & v1.0 notes[/h2]
+[list]
+[*][b]Reporting a bug:[/b] Click [b]Report Bug[/b] in the top bar of the dashboard. You can uncheck any section you don't want to share (it never includes your world name, username, or file paths), then either download the small .json file for [url=https://github.com/Capataina/TerrariaPerformanceProfilerMod/issues/new/choose]GitHub Issues[/url] or copy the short summary into the pinned [b]Bug Reports[/b] discussion here.
+[*][b]Feature requests:[/b] Drop ideas on [url=https://github.com/Capataina/TerrariaPerformanceProfilerMod/issues/new/choose]GitHub[/url] or in the pinned [b]Feature Requests[/b] thread.
+[/list]
+
+[b]Limitations:[/b] I built and tested v1.0 solo on my MacBook, so there may be bugs on Windows/Linux or edge cases on huge modpacks. I scoped v1 around what I thought would be most useful first, and I'm open to feedback from both players and mod devs to improve it.

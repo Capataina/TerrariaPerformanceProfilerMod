@@ -1,0 +1,5 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Project Overview & Documentation
+    url: https://capataina.dev/performance-profiler
+    about: Architecture overview, screenshots, and release notes on capataina.dev
